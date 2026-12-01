@@ -35,7 +35,7 @@ export default function SettingsView({
               <PlugZap size={15} className="text-[#ff6a00]" /> Connexion locale
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#9c9aa6]">
-              REA parle à un serveur compatible OpenAI sur ta machine. Aucune donnée ne quitte ton
+              LEXOS parle à un serveur compatible OpenAI sur ta machine. Aucune donnée ne quitte ton
               poste. Laisse le champ clé vide pour Ollama.
             </p>
             <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">

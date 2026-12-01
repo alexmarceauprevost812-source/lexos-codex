@@ -1,4 +1,4 @@
-// ─── REA Engine ──────────────────────────────────────────────────────────────
+// ─── LEXOS Engine ──────────────────────────────────────────────────────────────
 // Client compatible API OpenAI (Ollama, LM Studio, llama.cpp, vLLM…)
 // Tout reste 100 % local : l'application parle directement au serveur local.
 
@@ -127,13 +127,13 @@ export async function streamChat(
 }
 
 // ─── Mode démo ───────────────────────────────────────────────────────────────
-// Quand aucun moteur local ne répond, REA simule un moteur pour que l'interface
+// Quand aucun moteur local ne répond, LEXOS simule un moteur pour que l'interface
 // reste démontrable de bout en bout (bien signalé dans l'UI).
 
 export function demoReply(prompt: string): string {
   const short = prompt.length > 80 ? prompt.slice(0, 80) + '…' : prompt
   return [
-    `> **Mode démo** — aucun moteur local détecté (Ollaria/LM Studio introuvable). Voici la réponse simulée de REA pour : « ${short} »`,
+    `> **Mode démo** — aucun moteur local détecté (Ollaria/LM Studio introuvable). Voici la réponse simulée de LEXOS pour : « ${short} »`,
     '',
     'Voici une structure de réponse type, avec le code extrait dans le panneau **Fichiers** :',
     '',
@@ -175,8 +175,8 @@ export function demoStudioHtml(prompt: string): string {
 </style>
 </head>
 <body>
-  <h1>${safe} <span>· REA Studio</span></h1>
-  <p>Page générée en mode démo par REA Studio. Connecte Ollama ou LM Studio dans les paramètres pour des générations réelles.</p>
+  <h1>${safe} <span>· LEXOS Studio</span></h1>
+  <p>Page générée en mode démo par LEXOS Studio. Connecte Ollama ou LM Studio dans les paramètres pour des générations réelles.</p>
   <button id="b">Clique ici</button>
   <div id="count">0 clic</div>
 <script>

@@ -61,7 +61,7 @@ export default function App() {
           </div>
           <div>
             <p className="text-sm font-bold tracking-wide text-white">
-              REA<span className="text-[#ff6a00]">·</span>STUDIO
+              LEXOS<span className="text-[#ff6a00]">·</span>CODEX
             </p>
             <p className="text-[10px] uppercase tracking-widest text-[#6b6975]">moteur IA local</p>
           </div>

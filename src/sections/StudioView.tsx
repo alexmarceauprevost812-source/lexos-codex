@@ -17,13 +17,13 @@ import { nextFileName, type FileRecord } from '@/lib/files'
 const STUDIO_SYSTEM: ChatMessage = {
   role: 'system',
   content:
-    "Tu es REA Studio, un générateur d'applications. Réponds UNIQUEMENT avec un document HTML complet et autonome (CSS et JS inline, un seul fichier), sans explication, sans balise markdown. Le résultat doit être visuellement soigné, moderne et fonctionnel.",
+    "Tu es LEXOS Studio, un générateur d'applications. Réponds UNIQUEMENT avec un document HTML complet et autonome (CSS et JS inline, un seul fichier), sans explication, sans balise markdown. Le résultat doit être visuellement soigné, moderne et fonctionnel.",
 }
 
 const MODIFY_SYSTEM: ChatMessage = {
   role: 'system',
   content:
-    "Tu es REA Studio. On te fournit le code HTML actuel d'une application puis une demande de modification. Réponds UNIQUEMENT avec le document HTML complet et mis à jour (un seul fichier, CSS/JS inline), sans explication ni balise markdown.",
+    "Tu es LEXOS Studio. On te fournit le code HTML actuel d'une application puis une demande de modification. Réponds UNIQUEMENT avec le document HTML complet et mis à jour (un seul fichier, CSS/JS inline), sans explication ni balise markdown.",
 }
 
 function extractHtml(text: string): string {
@@ -154,7 +154,7 @@ export default function StudioView({
           <div className="text-center">
             <p className="text-xl font-bold text-white">Décris l'application à générer</p>
             <p className="mt-1 text-sm text-[#9c9aa6]">
-              REA écrit le code, l'affiche en aperçu, et le range dans tes fichiers.
+              LEXOS écrit le code, l'affiche en aperçu, et le range dans tes fichiers.
             </p>
           </div>
           <div className="w-full max-w-2xl">
@@ -202,7 +202,7 @@ export default function StudioView({
               <div className="h-full overflow-hidden rounded-xl border border-[#26262e] bg-white">
                 {view === 'preview' ? (
                   <iframe
-                    title="Aperçu REA"
+                    title="Aperçu LEXOS"
                     sandbox="allow-scripts allow-modals"
                     srcDoc={html}
                     className="h-full w-full border-0"
@@ -263,7 +263,7 @@ export default function StudioView({
           <div className="flex w-80 flex-col border-l border-[#1c1c24]">
             <div className="border-b border-[#1c1c24] px-4 py-3">
               <p className="text-xs font-semibold uppercase tracking-widest text-[#6b6975]">Itérer</p>
-              <p className="mt-0.5 text-[11px] text-[#6b6975]">Demande une modification, REA réécrit le fichier.</p>
+              <p className="mt-0.5 text-[11px] text-[#6b6975]">Demande une modification, LEXOS réécrit le fichier.</p>
             </div>
             <div className="panel-grid flex-1 overflow-y-auto px-4 py-3">
               <p className="text-xs leading-relaxed text-[#9c9aa6]">

@@ -1,4 +1,4 @@
-# REA·STUDIO — Moteur IA local
+# LEXOS·CODEX — Moteur IA local
 
 Studio de développement 100 % local avec IA : **chat type Codex** + **studio de génération
 d'applications type v0**, thème noir, boutons orange néon, texte blanc. Aucune donnée ne quitte
@@ -13,7 +13,7 @@ votre machine — l'application parle directement à un moteur local compatible 
 - **Le code devient des fichiers** — chaque bloc de code a un bouton **« Fichier »** qui l'envoie
   dans le panneau **Fichiers**. Un clic sur un fichier ouvre un panneau latéral **fermé par
   défaut**, avec une **animation fluide** (translation + fondu, Échap pour fermer).
-- **Studio (type v0)** — décrivez une application, REA génère un fichier HTML complet et autonome,
+- **Studio (type v0)** — décrivez une application, LEXOS génère un fichier HTML complet et autonome,
   affiché en **aperçu live** dans un iframe bac à sable ; itérez (« change les couleurs en bleu… »)
   et réécrivez le fichier. Aperçu / Code, copie, téléchargement.
 - **Moteur local réel** — compatible **Ollama** (`http://localhost:11434/v1`) et
@@ -36,7 +36,7 @@ npm run build    # dist/
 
 1. Installez [Ollama](https://ollama.com) ou LM Studio.
 2. Téléchargez un modèle de code : `ollama pull qwen2.5-coder:7b`
-3. Lancez le serveur, ouvrez **Paramètres** dans REA Studio, cliquez **Tester la connexion**,
+3. Lancez le serveur, ouvrez **Paramètres** dans LEXOS CODEX, cliquez **Tester la connexion**,
    puis choisissez un modèle.
 
 ## Structure

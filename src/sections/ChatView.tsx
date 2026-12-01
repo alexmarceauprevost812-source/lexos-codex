@@ -173,7 +173,7 @@ export default function ChatView({
               <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ff6a00]/40 bg-[#ff6a00]/10 shadow-[0_0_30px_rgba(255,106,0,.25)]">
                 <Bot size={26} className="text-[#ff6a00]" />
               </div>
-              <p className="text-lg font-semibold text-white">REA Codex</p>
+              <p className="text-lg font-semibold text-white">LEXOS Codex</p>
               <p className="mt-1 max-w-sm text-sm text-[#9c9aa6]">
                 Pose ta question — le code généré peut être envoyé directement dans le panneau
                 <span className="text-[#ff8534]"> Fichiers</span>.
@@ -234,7 +234,7 @@ export default function ChatView({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKey}
             rows={Math.min(6, Math.max(1, input.split('\n').length))}
-            placeholder="Décris ce que REA doit coder… (Entrée pour envoyer)"
+            placeholder="Décris ce que LEXOS doit coder… (Entrée pour envoyer)"
             className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-[#6b6975] outline-none"
           />
           {busy ? (
