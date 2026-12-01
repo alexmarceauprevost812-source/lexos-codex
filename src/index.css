@@ -137,6 +137,27 @@
 .tk-a { color: #7dd3fc; text-shadow: 0 0 10px rgba(125, 211, 252, 0.3); }
 .tk-p { color: #c4b5fd; text-shadow: 0 0 10px rgba(196, 181, 253, 0.3); }
 
+/* ─── Curseur d'écriture fluide ─── */
+.tk-caret {
+  display: inline-block;
+  width: 8px;
+  height: 15px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: #ff6a00;
+  box-shadow: 0 0 10px rgba(255, 106, 0, 0.8);
+  animation: caret-blink 0.8s steps(2, start) infinite;
+}
+
+@keyframes caret-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-caret { animation: none; }
+}
+
 /* ─── Scrollbars ─── */
 ::-webkit-scrollbar {
   width: 10px;

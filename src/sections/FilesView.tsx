@@ -18,6 +18,44 @@ export default function FilesView({
   const [panelOpen, setPanelOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
+  // Écriture fluide du code à l'ouverture (comme le streaming du chat)
+  const [revealed, setRevealed] = useState('')
+  const [typing, setTyping] = useState(false)
+
+  useEffect(() => {
+    if (!openFile) {
+      setRevealed('')
+      setTyping(false)
+      return
+    }
+    const full = openFile.content
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduced || full.length < 200) {
+      setRevealed(full)
+      setTyping(false)
+      return
+    }
+    setRevealed('')
+    setTyping(true)
+    let i = 0
+    const step = Math.max(8, Math.round(full.length / 260))
+    const timer = window.setInterval(() => {
+      i = Math.min(full.length, i + step)
+      setRevealed(full.slice(0, i))
+      if (i >= full.length) {
+        window.clearInterval(timer)
+        setTyping(false)
+      }
+    }, 16)
+    return () => window.clearInterval(timer)
+  }, [openFile])
+
+  const revealAll = () => {
+    if (!openFile || !typing) return
+    setRevealed(openFile.content)
+    setTyping(false)
+  }
+
   const open = (f: FileRecord) => {
     setOpenFile(f)
     // double rAF : la transition CSS se déclenche proprement
@@ -159,9 +197,23 @@ export default function FilesView({
                 </button>
               </div>
             </div>
-            <pre className="min-h-0 flex-1 overflow-auto p-5 font-mono text-[13px] leading-relaxed text-[#e8e6ef]">
+            {typing && (
+              <button
+                onClick={revealAll}
+                className="flex cursor-pointer items-center gap-2 border-b border-[#1c1c24] bg-[#ff6a00]/5 px-5 py-1.5 text-left text-[11px] text-[#ff8534] transition-colors duration-200 hover:bg-[#ff6a00]/10"
+                title="Cliquer pour tout afficher"
+              >
+                <span className="tk-caret" />
+                Écriture fluide… cliquer pour tout afficher
+              </button>
+            )}
+            <pre
+              onClick={revealAll}
+              className="min-h-0 flex-1 cursor-pointer overflow-auto p-5 font-mono text-[13px] leading-relaxed text-[#e8e6ef]"
+            >
               <code>
-                <Highlight code={openFile.content} lang={openFile.lang} />
+                <Highlight code={revealed} lang={openFile.lang} />
+                {typing && <span className="tk-caret" />}
               </code>
             </pre>
           </div>
