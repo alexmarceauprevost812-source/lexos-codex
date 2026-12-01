@@ -27,5 +27,4 @@ if errorlevel 1 (
   exit /b 1
 )
 echo [3/3] Lancement sur http://localhost:4173 ...
-start "" http://localhost:4173
-call npx.cmd vite preview --port 4173 --strictPort
+call start.bat

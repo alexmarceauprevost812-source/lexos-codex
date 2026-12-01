@@ -37,6 +37,10 @@ Avec **cmd** : `install.bat` · Avec **PowerShell** : `.\install.bat`
 install.bat
 ```
 
+Une fois installé, pour relancer l'app sans réinstaller :
+`start.bat` (cmd) ou `.\start.bat` (PowerShell) — le serveur tourne en arrière-plan
+(fenêtre minimisée) et survit à la fermeture du terminal.
+
 Le script vérifie Node.js, installe les dépendances, compile et lance
 http://localhost:4173. Sinon, manuellement :
 
