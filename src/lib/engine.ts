@@ -7,12 +7,23 @@ export interface EngineSettings {
   apiKey: string
   model: string
   temperature: number
+  /** token GitHub (optionnel) : dépôts privés + envoi de fichiers vers un dépôt */
+  githubToken: string
+  /** dépôt cible « owner/repo » pour l'envoi de fichiers */
+  githubRepo: string
+  /** clé Jina (optionnelle, jina.ai — gratuite) : recherche web */
+  jinaKey: string
 }
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant'
-  content: string
+  content: string | ContentPart[]
 }
+
+/** Segment de contenu multimodal (texte ou image), format OpenAI. */
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
 
 export interface EngineInfo {
   ok: boolean
@@ -25,6 +36,9 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   apiKey: '',
   model: '',
   temperature: 0.7,
+  githubToken: '',
+  githubRepo: '',
+  jinaKey: '',
 }
 
 const SETTINGS_KEY = 'rea.settings'
@@ -66,6 +80,53 @@ export async function testConnection(s: EngineSettings): Promise<EngineInfo> {
   } catch (e) {
     return { ok: false, models: [], error: e instanceof Error ? e.message : String(e) }
   }
+}
+
+// ─── Modèles locaux détaillés ────────────────────────────────────────────────
+
+export interface LocalModel {
+  id: string
+  /** taille sur disque en octets (si le moteur la fournit) */
+  size?: number
+  /** taille des paramètres, ex « 30.5B » (si fourni) */
+  params?: string
+}
+
+export function formatSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return ''
+  const gb = bytes / 1024 ** 3
+  return gb >= 1 ? `${gb.toFixed(1)} Go` : `${Math.round(bytes / 1024 ** 2)} Mo`
+}
+
+/**
+ * Liste les modèles du moteur local avec, si possible, des détails supplémentaires
+ * (taille, paramètres) récupérés via l'API native d'Ollama sur la même origine.
+ */
+export async function fetchLocalModels(s: EngineSettings): Promise<LocalModel[]> {
+  const info = await testConnection(s)
+  if (!info.ok) return []
+
+  const details = new Map<string, { size?: number; params?: string }>()
+  try {
+    const origin = new URL(base(s)).origin
+    const res = await fetch(`${origin}/api/tags`)
+    if (res.ok) {
+      const data = (await res.json()) as {
+        models?: Array<{
+          name?: string
+          size?: number
+          details?: { parameter_size?: string }
+        }>
+      }
+      for (const m of data.models ?? []) {
+        if (m.name) details.set(m.name, { size: m.size, params: m.details?.parameter_size })
+      }
+    }
+  } catch {
+    /* détails indisponibles (LM Studio, etc.) — on garde juste les ids */
+  }
+
+  return info.models.map((id) => ({ id, ...(details.get(id) ?? {}) }))
 }
 
 /**

@@ -1,13 +1,15 @@
 import { useState } from 'react'
-import { Check, CloudDownload, Copy, Cpu, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
-import { testConnection, type EngineInfo, type EngineSettings } from '@/lib/engine'
+import { Check, CloudDownload, Copy, Cpu, Globe, HardDrive, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
+import { formatSize, testConnection, type EngineInfo, type EngineSettings, type LocalModel } from '@/lib/engine'
 import { APP_VERSION, COMMIT_SHA, UPDATE_COMMAND, checkForUpdate, type UpdateInfo } from '@/lib/update'
 
 export default function SettingsView({
   settings,
+  models,
   onChange,
 }: {
   settings: EngineSettings
+  models: LocalModel[]
   onChange: (s: EngineSettings) => void
 }) {
   const [info, setInfo] = useState<EngineInfo | null>(null)
@@ -138,16 +140,58 @@ export default function SettingsView({
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <Cpu size={15} className="text-[#ff6a00]" /> Modèle
             </h2>
-            <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
-              Nom du modèle
-            </label>
-            <input
-              value={settings.model}
-              onChange={(e) => set({ model: e.target.value })}
-              spellCheck={false}
-              className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
-              placeholder="ex : qwen2.5-coder:7b, llama3.1:8b…"
-            />
+            {models.length > 0 ? (
+              <>
+                <p className="mt-2 text-[11px] text-[#6b6975]">
+                  {models.length} modèle{models.length > 1 ? 's' : ''} sur ton moteur local — clique pour choisir.
+                </p>
+                <div className="mt-3 max-h-64 space-y-1 overflow-y-auto pr-1">
+                  {models.map((m) => {
+                    const active = m.id === settings.model
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => set({ model: m.id })}
+                        className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-all duration-150 ${
+                          active
+                            ? 'border-[#ff6a00]/60 bg-[#ff6a00]/10 shadow-[0_0_14px_rgba(255,106,0,.15)]'
+                            : 'border-[#23232b] bg-[#0c0c0f] hover:border-[#ff6a00]/35'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                            active ? 'border-[#ff6a00] bg-[#ff6a00]/25' : 'border-[#3a3a45]'
+                          }`}
+                        >
+                          {active && <Check size={10} className="text-[#ff6a00]" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate font-mono text-xs ${active ? 'text-white' : 'text-[#c9c7d1]'}`}>
+                            {m.id}
+                          </span>
+                          <span className="block text-[10px] text-[#6b6975]">
+                            {[m.params, formatSize(m.size)].filter(Boolean).join(' · ') || 'modèle local'}
+                          </span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
+                  Nom du modèle
+                </label>
+                <input
+                  value={settings.model}
+                  onChange={(e) => set({ model: e.target.value })}
+                  spellCheck={false}
+                  className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
+                  placeholder="ex : qwen2.5-coder:7b, llama3.1:8b…"
+                />
+              </>
+            )}
             <label className="mt-4 flex items-center justify-between text-xs font-medium uppercase tracking-widest text-[#6b6975]">
               Température <span className="font-mono text-[#ff8534]">{settings.temperature.toFixed(2)}</span>
             </label>
@@ -159,6 +203,101 @@ export default function SettingsView({
               value={settings.temperature}
               onChange={(e) => set({ temperature: Number(e.target.value) })}
               className="mt-2 w-full accent-[#ff6a00]"
+            />
+          </section>
+
+          {/* Modèles sur clé USB */}
+          <section className="rounded-2xl border border-[#23232b] bg-[#101014]/80 p-5 text-xs leading-relaxed text-[#9c9aa6]">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <HardDrive size={15} className="text-[#ff6a00]" /> Modèles sur clé USB
+            </h2>
+            <p className="mt-2">
+              Si tes modèles sont sur une clé USB, indique à Ollama où les chercher avec la
+              variable <span className="font-mono text-[#ffb27a]">OLLAMA_MODELS</span>, puis
+              redémarre Ollama : ils apparaîtront dans le sélecteur de modèles.
+            </p>
+            <div className="mt-3 space-y-2">
+              {[
+                {
+                  cmd: '[Environment]::SetEnvironmentVariable("OLLAMA_MODELS", "E:\\models", "User")',
+                  hint: 'Définitif — remplace E:\\models par le chemin de ta clé',
+                },
+                {
+                  cmd: '$env:OLLAMA_MODELS="E:\\models"; ollama serve',
+                  hint: 'Session seule — valable jusqu\'à la fermeture du terminal',
+                },
+              ].map(({ cmd, hint }) => (
+                <div
+                  key={cmd}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[#1e1e26] bg-[#0c0c0f] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="break-all font-mono text-[11px] text-[#5eead4]">{cmd}</p>
+                    <p className="mt-0.5 text-[10px] text-[#6b6975]">{hint}</p>
+                  </div>
+                  <button
+                    onClick={() => copyCmd(cmd)}
+                    title="Copier la commande"
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9c9aa6] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                  >
+                    {copiedCmd === cmd ? <Check size={12} className="text-[#4ade80]" /> : <Copy size={12} />}
+                    {copiedCmd === cmd ? 'Copié' : 'Copier'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Internet */}
+          <section className="rounded-2xl border border-[#23232b] bg-[#101014]/80 p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Globe size={15} className="text-[#ff6a00]" /> Internet
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#9c9aa6]">
+              Outils web du chat : <span className="text-white">lecture de pages</span> (fonctionne
+              sans clé) et <span className="text-white">recherche web</span> (nécessite une clé Jina
+              gratuite — jina.ai).
+            </p>
+            <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
+              Clé Jina (optionnelle)
+            </label>
+            <input
+              type="password"
+              value={settings.jinaKey}
+              onChange={(e) => set({ jinaKey: e.target.value })}
+              className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
+              placeholder="jina_…"
+            />
+          </section>
+
+          {/* GitHub */}
+          <section className="rounded-2xl border border-[#23232b] bg-[#101014]/80 p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <GithubIcon /> GitHub
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#9c9aa6]">
+              Optionnel. Permet d'importer du code d'un dépôt privé dans le chat et d'envoyer tes
+              fichiers vers un dépôt depuis le panneau Fichiers.
+            </p>
+            <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
+              Token d'accès (github.com/settings/tokens)
+            </label>
+            <input
+              type="password"
+              value={settings.githubToken}
+              onChange={(e) => set({ githubToken: e.target.value })}
+              className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
+              placeholder="ghp_…"
+            />
+            <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
+              Dépôt cible (owner/repo)
+            </label>
+            <input
+              value={settings.githubRepo}
+              onChange={(e) => set({ githubRepo: e.target.value })}
+              spellCheck={false}
+              className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
+              placeholder="ex : alexmarceauprevost812-source/lexos-codex"
             />
           </section>
 
@@ -266,5 +405,15 @@ export default function SettingsView({
         </div>
       </div>
     </div>
+  )
+}
+
+/** Petite icône GitHub en SVG (lucide n'en fournit pas). */
+function GithubIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ff6a00" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
   )
 }

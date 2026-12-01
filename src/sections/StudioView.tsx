@@ -11,8 +11,9 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react'
-import { demoStudioHtml, streamChat, type ChatMessage, type EngineSettings } from '@/lib/engine'
+import { demoStudioHtml, streamChat, type ChatMessage, type EngineSettings, type LocalModel } from '@/lib/engine'
 import { Highlight } from '@/lib/markdown'
+import ModelPicker from '@/components/ModelPicker'
 import { nextFileName, type FileRecord } from '@/lib/files'
 
 const STUDIO_SYSTEM: ChatMessage = {
@@ -39,11 +40,15 @@ export default function StudioView({
   settings,
   engineOnline,
   files,
+  models,
+  onModelChange,
   onSaveFile,
 }: {
   settings: EngineSettings
   engineOnline: boolean
   files: FileRecord[]
+  models: LocalModel[]
+  onModelChange: (id: string) => void
   onSaveFile: (f: Omit<FileRecord, 'id' | 'createdAt'>) => void
 }) {
   const [html, setHtml] = useState<string | null>(null)
@@ -123,6 +128,7 @@ export default function StudioView({
           <MonitorPlay size={18} className="text-[#ff6a00]" />
           <h1 className="text-sm font-semibold tracking-wide text-white">Studio</h1>
           <span className="text-xs text-[#6b6975]">générateur d'apps — type v0</span>
+          {engineOnline && <ModelPicker models={models} value={settings.model} onChange={onModelChange} />}
         </div>
         {html && (
           <div className="flex items-center gap-1 rounded-xl border border-[#23232b] bg-[#101014] p-1">

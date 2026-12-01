@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Eraser, SendHorizonal, Square, User } from 'lucide-react'
+import { Bot, Eraser, Globe, ImagePlus, Paperclip, SendHorizonal, Square, User, X } from 'lucide-react'
+import ModelPicker from '@/components/ModelPicker'
 import { Markdown } from '@/lib/markdown'
-import { demoReply, streamChat, type ChatMessage, type EngineSettings } from '@/lib/engine'
+import {
+  demoReply,
+  streamChat,
+  type ChatMessage,
+  type ContentPart,
+  type EngineSettings,
+  type LocalModel,
+} from '@/lib/engine'
+import { fetchGithub, fetchPage, searchWeb } from '@/lib/web'
 import { extFromLang, nextFileName, type FileRecord } from '@/lib/files'
 
 interface Msg extends ChatMessage {
   id: string
+  attachments?: Attachment[]
+}
+
+/** Pièce jointe d'un message : image (dataURL), texte ou contenu web/GitHub. */
+export interface Attachment {
+  id: string
+  kind: 'image' | 'text' | 'web'
+  name: string
+  data: string
 }
 
 const CHAT_KEY = 'rea.chat'
@@ -34,19 +52,30 @@ export default function ChatView({
   settings,
   engineOnline,
   files,
+  models,
+  onModelChange,
   onSaveFile,
 }: {
   settings: EngineSettings
   engineOnline: boolean
   files: FileRecord[]
+  models: LocalModel[]
+  onModelChange: (id: string) => void
   onSaveFile: (f: Omit<FileRecord, 'id' | 'createdAt'>) => void
 }) {
   const [messages, setMessages] = useState<Msg[]>(load)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [tool, setTool] = useState<'web' | 'github' | null>(null)
+  const [toolInput, setToolInput] = useState('')
+  const [toolBusy, setToolBusy] = useState(false)
+  const [toolError, setToolError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const imgRef = useRef<HTMLInputElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     localStorage.setItem(CHAT_KEY, JSON.stringify(messages))
@@ -63,6 +92,82 @@ export default function ChatView({
       content: code,
       source: 'chat',
     })
+  }
+
+  // ─── Pièces jointes ────────────────────────────────────────────────────────
+
+  const addAttachment = (a: Omit<Attachment, 'id'>) =>
+    setAttachments((prev) => [...prev, { ...a, id: nid() }])
+
+  /** Image redimensionnée (max 1024px, JPEG) pour rester légère en localStorage. */
+  const onImagePick = (file: File) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const scale = Math.min(1, 1024 / Math.max(img.width, img.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(img.width * scale)
+        canvas.height = Math.round(img.height * scale)
+        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
+        addAttachment({ kind: 'image', name: file.name, data: canvas.toDataURL('image/jpeg', 0.85) })
+      }
+      img.src = String(reader.result)
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const onFilePick = (file: File) => {
+    if (file.size > 500 * 1024) {
+      setToolError(`« ${file.name} » dépasse 500 Ko — texte trop lourd pour le contexte.`)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () =>
+      addAttachment({ kind: 'text', name: file.name, data: String(reader.result).slice(0, 20000) })
+    reader.readAsText(file)
+  }
+
+  const runTool = async () => {
+    const q = toolInput.trim()
+    if (!q || toolBusy) return
+    setToolBusy(true)
+    setToolError('')
+    try {
+      if (tool === 'web') {
+        if (/^https?:\/\//i.test(q) || /\.\w{2,}(\/|$)/.test(q)) {
+          const content = await fetchPage(q, settings.jinaKey || undefined)
+          addAttachment({ kind: 'web', name: `page : ${q}`, data: content })
+        } else {
+          const content = await searchWeb(q, settings.jinaKey || undefined)
+          addAttachment({ kind: 'web', name: `recherche : ${q}`, data: content })
+        }
+      } else {
+        const res = await fetchGithub(q, settings.githubToken || undefined)
+        addAttachment({ kind: 'web', name: `github : ${res.name}`, data: res.content })
+      }
+      setToolInput('')
+      setTool(null)
+    } catch (e) {
+      setToolError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setToolBusy(false)
+    }
+  }
+
+  /** Assemble texte + pièces jointes au format OpenAI multimodal. */
+  const buildContent = (text: string): string | ContentPart[] => {
+    const ctx = attachments
+      .filter((a) => a.kind !== 'image')
+      .map((a) => `<document name="${a.name}">\n${a.data}\n</document>`)
+      .join('\n\n')
+    const textPart = ctx ? `${ctx}\n\n${text}` : text
+    const images = attachments.filter((a) => a.kind === 'image')
+    if (images.length === 0) return textPart
+    return [
+      { type: 'text' as const, text: textPart },
+      ...images.map((a) => ({ type: 'image_url' as const, image_url: { url: a.data } })),
+    ]
   }
 
   const typeOut = (full: string, msgId: string) => {
@@ -90,10 +195,13 @@ export default function ChatView({
 
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim()
-    if (!text || busy) return
+    if ((!text && attachments.length === 0) || busy) return
+    const sentAttachments = attachments
     setInput('')
+    setAttachments([])
     const history: ChatMessage[] = messages.map(({ role, content }) => ({ role, content }))
-    const userMsg: Msg = { id: nid(), role: 'user', content: text }
+    const content = buildContent(text || 'Décrit ce que tu vois.')
+    const userMsg: Msg = { id: nid(), role: 'user', content, attachments: sentAttachments }
     const asstMsg: Msg = { id: nid(), role: 'assistant', content: '' }
     setMessages((prev) => [...prev, userMsg, asstMsg])
     setBusy(true)
@@ -109,7 +217,7 @@ export default function ChatView({
       }
       const ac = new AbortController()
       abortRef.current = ac
-      await streamChat(settings, [...history, { role: 'user', content: text }], {
+      await streamChat(settings, [...history, { role: 'user', content }], {
         signal: ac.signal,
         onToken: (chunk) => {
           setMessages((prev) =>
@@ -156,6 +264,7 @@ export default function ChatView({
           >
             {engineOnline ? 'Moteur local connecté' : 'Mode démo'}
           </span>
+          {engineOnline && <ModelPicker models={models} value={settings.model} onChange={onModelChange} />}
         </div>
         <button
           onClick={clear}
@@ -208,9 +317,41 @@ export default function ChatView({
                   }`}
                 >
                   {m.role === 'user' ? (
-                    <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                    <div className="space-y-2">
+                      {Array.isArray(m.content) &&
+                        m.content
+                          .filter((p): p is { type: 'image_url'; image_url: { url: string } } => p.type === 'image_url')
+                          .map((p, i) => (
+                            <img
+                              key={i}
+                              src={p.image_url.url}
+                              alt="Pièce jointe"
+                              className="max-h-48 rounded-lg border border-[#2a2a33]"
+                            />
+                          ))}
+                      <p className="whitespace-pre-wrap leading-relaxed">
+                        {Array.isArray(m.content)
+                          ? (m.content.find((p) => p.type === 'text') as { type: 'text'; text: string } | undefined)?.text ?? ''
+                          : m.content}
+                      </p>
+                      {m.attachments && m.attachments.some((a) => a.kind !== 'image') && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {m.attachments
+                            .filter((a) => a.kind !== 'image')
+                            .map((a) => (
+                              <span
+                                key={a.id}
+                                className="rounded-full border border-[#2a2a33] bg-black/30 px-2.5 py-0.5 font-mono text-[10px] text-[#9c9aa6]"
+                                title={a.data.slice(0, 300)}
+                              >
+                                {a.kind === 'web' ? '🌐' : '📄'} {a.name}
+                              </span>
+                            ))}
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    <Markdown text={m.content} onSave={saveCode} />
+                    <Markdown text={typeof m.content === 'string' ? m.content : ''} onSave={saveCode} />
                   )}
                 </div>
                 {m.role === 'user' && (
@@ -227,36 +368,176 @@ export default function ChatView({
 
       {/* Zone de saisie */}
       <div className="border-t border-[#1c1c24] px-6 py-4">
-        <div className="mx-auto flex max-w-3xl items-end gap-3 rounded-2xl border border-[#2a2a33] bg-[#101014] p-2 shadow-[0_0_0_1px_rgba(255,106,0,0)] transition-shadow duration-300 focus-within:border-[#ff6a00]/60 focus-within:shadow-[0_0_24px_rgba(255,106,0,.15)]">
-          <textarea
-            ref={taRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKey}
-            rows={Math.min(6, Math.max(1, input.split('\n').length))}
-            placeholder="Décris ce que LEXOS doit coder… (Entrée pour envoyer)"
-            className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-[#6b6975] outline-none"
-          />
-          {busy ? (
-            <button
-              onClick={stop}
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#2a2a33] bg-[#16161c] text-[#ff6a00] transition-colors duration-200 hover:bg-[#ff6a00]/10"
-              title="Arrêter"
-            >
-              <Square size={15} />
-            </button>
-          ) : (
-            <button
-              onClick={() => void send()}
-              disabled={!input.trim()}
-              className="neon-btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-white transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none"
-              title="Envoyer"
-            >
-              <SendHorizonal size={16} />
-            </button>
+        <div className="mx-auto max-w-3xl">
+          {/* Puces des pièces jointes */}
+          {attachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {attachments.map((a) => (
+                <span
+                  key={a.id}
+                  className="flex items-center gap-2 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 py-1 pl-1.5 pr-2 text-[11px] text-[#ffb27a]"
+                >
+                  {a.kind === 'image' ? (
+                    <img src={a.data} alt={a.name} className="h-6 w-6 rounded object-cover" />
+                  ) : (
+                    <Paperclip size={11} />
+                  )}
+                  <span className="max-w-[200px] truncate">{a.name}</span>
+                  <button
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                    title="Retirer"
+                    className="cursor-pointer rounded p-0.5 text-[#9c9aa6] transition-colors duration-150 hover:text-white"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
           )}
+
+          {toolError && (
+            <p className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">
+              {toolError}
+            </p>
+          )}
+
+          {/* Popover outil web / github */}
+          {tool && (
+            <div className="mb-2 flex items-center gap-2 rounded-xl border border-[#ff6a00]/30 bg-[#0d0d11] p-2 shadow-[0_0_20px_rgba(255,106,0,.12)]">
+              {tool === 'web' ? <Globe size={14} className="shrink-0 text-[#ff6a00]" /> : <GithubIcon />}
+              <input
+                autoFocus
+                value={toolInput}
+                onChange={(e) => setToolInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void runTool()
+                  if (e.key === 'Escape') setTool(null)
+                }}
+                placeholder={
+                  tool === 'web'
+                    ? 'Recherche web ou URL de page (ex : react hooks, github.com/…)…'
+                    : 'URL GitHub (ex : github.com/owner/repo ou …/blob/main/src/app.ts)…'
+                }
+                className="min-w-0 flex-1 bg-transparent font-mono text-xs text-white placeholder-[#6b6975] outline-none"
+              />
+              <button
+                onClick={() => void runTool()}
+                disabled={!toolInput.trim() || toolBusy}
+                className="neon-btn shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:opacity-40"
+              >
+                {toolBusy ? '…' : 'Ajouter'}
+              </button>
+              <button
+                onClick={() => {
+                  setTool(null)
+                  setToolError('')
+                }}
+                title="Fermer"
+                className="shrink-0 cursor-pointer rounded p-1 text-[#9c9aa6] transition-colors duration-150 hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          <div className="relative flex items-end gap-3 rounded-2xl border border-[#2a2a33] bg-[#101014] p-2 shadow-[0_0_0_1px_rgba(255,106,0,0)] transition-shadow duration-300 focus-within:border-[#ff6a00]/60 focus-within:shadow-[0_0_24px_rgba(255,106,0,.15)]">
+            {/* Outils de pièces jointes */}
+            <div className="flex flex-col gap-1 pb-1 pl-1">
+              <button
+                onClick={() => imgRef.current?.click()}
+                title="Ajouter une image"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+              >
+                <ImagePlus size={14} />
+              </button>
+              <button
+                onClick={() => fileRef.current?.click()}
+                title="Joindre un fichier texte"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+              >
+                <Paperclip size={14} />
+              </button>
+              <button
+                onClick={() => setTool(tool === 'web' ? null : 'web')}
+                title="Recherche / page web"
+                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors duration-200 ${
+                  tool === 'web' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                }`}
+              >
+                <Globe size={14} />
+              </button>
+              <button
+                onClick={() => setTool(tool === 'github' ? null : 'github')}
+                title="Importer du code GitHub"
+                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors duration-200 ${
+                  tool === 'github' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                }`}
+              >
+                <GithubIcon />
+              </button>
+            </div>
+            <textarea
+              ref={taRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onKey}
+              rows={Math.min(6, Math.max(3, input.split('\n').length))}
+              placeholder="Décris ce que LEXOS doit coder… (Entrée pour envoyer)"
+              className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-[#6b6975] outline-none"
+            />
+            {busy ? (
+              <button
+                onClick={stop}
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#2a2a33] bg-[#16161c] text-[#ff6a00] transition-colors duration-200 hover:bg-[#ff6a00]/10"
+                title="Arrêter"
+              >
+                <Square size={15} />
+              </button>
+            ) : (
+              <button
+                onClick={() => void send()}
+                disabled={!input.trim() && attachments.length === 0}
+                className="neon-btn flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-white transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none"
+                title="Envoyer"
+              >
+                <SendHorizonal size={16} />
+              </button>
+            )}
+          </div>
+          <input
+            ref={imgRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) onImagePick(f)
+              e.target.value = ''
+            }}
+          />
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".txt,.md,.py,.js,.ts,.tsx,.jsx,.json,.css,.html,.xml,.yml,.yaml,.toml,.ini,.cfg,.sh,.bat,.sql,.rs,.go,.java,.c,.cpp,.h"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) onFilePick(f)
+              e.target.value = ''
+            }}
+          />
         </div>
       </div>
     </div>
+  )
+}
+
+/** Petite icône GitHub en SVG (lucide n'en fournit pas). */
+function GithubIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
   )
 }

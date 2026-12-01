@@ -1,0 +1,148 @@
+// ─── Outils Internet & GitHub ────────────────────────────────────────────────
+// Donne au modèle local des yeux sur le web : recherche, lecture de pages,
+// import de code GitHub. Passerelles keyless : Jina AI (r.jina.ai / s.jina.ai),
+// API publique GitHub (CORS ouverte pour les ressources publiques).
+
+const JINA_READ = 'https://r.jina.ai/'
+const JINA_SEARCH = 'https://s.jina.ai/'
+const MAX_CONTEXT = 15000 // caractères injectés dans le contexte du modèle
+
+async function getText(url: string, timeoutMs = 25000, key?: string): Promise<string> {
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const headers: Record<string, string> = {}
+    if (key) headers['Authorization'] = `Bearer ${key}`
+    const res = await fetch(url, { signal: ctrl.signal, headers })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return await res.text()
+  } finally {
+    clearTimeout(t)
+  }
+}
+
+function clip(text: string): string {
+  return text.length > MAX_CONTEXT ? text.slice(0, MAX_CONTEXT) + '\n… [tronqué]' : text
+}
+
+/** Recherche web (Jina). Nécessite une clé API Jina (gratuite, jina.ai). */
+export async function searchWeb(query: string, key?: string): Promise<string> {
+  if (!key) {
+    throw new Error('Recherche web : ajoute ta clé Jina gratuite dans Paramètres → Internet (jina.ai). La lecture de pages, elle, fonctionne sans clé.')
+  }
+  return clip(await getText(`${JINA_SEARCH}${encodeURIComponent(query)}`, 25000, key))
+}
+
+/** Lit une page web et renvoie son contenu en texte propre (Jina, sans clé). */
+export async function fetchPage(url: string, key?: string): Promise<string> {
+  const target = /^https?:\/\//i.test(url) ? url : `https://${url}`
+  return clip(await getText(`${JINA_READ}${target}`, 30000, key))
+}
+
+// ─── GitHub ──────────────────────────────────────────────────────────────────
+
+export interface GithubResult {
+  name: string
+  content: string
+}
+
+function ghHeaders(token?: string): Record<string, string> {
+  const h: Record<string, string> = { Accept: 'application/vnd.github+json' }
+  if (token) h['Authorization'] = `Bearer ${token}`
+  return h
+}
+
+/** Extrait owner/repo/(blob|tree)/branch/chemin d'une URL GitHub. */
+export function parseGithubUrl(url: string): {
+  owner: string
+  repo: string
+  kind: 'repo' | 'blob' | 'tree'
+  ref?: string
+  path?: string
+} | null {
+  const m = url.match(/github\.com\/([^/]+)\/([^/]+?)(?:\/(?:blob|tree)\/([^/]+)(?:\/(.+?))?)?(?:[/?#].*)?$/)
+  if (!m) return null
+  const kind = url.includes('/blob/') ? 'blob' : url.includes('/tree/') ? 'tree' : 'repo'
+  return { owner: m[1], repo: m[2], kind, ref: m[3], path: m[4] }
+}
+
+/** Récupère le contenu d'une URL GitHub (fichier, dossier ou dépôt). */
+export async function fetchGithub(url: string, token?: string): Promise<GithubResult> {
+  const parsed = parseGithubUrl(url)
+  if (!parsed) throw new Error('URL GitHub non reconnue (attendu : github.com/owner/repo/…)')
+
+  const root = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}`
+
+  if (parsed.kind === 'blob' && parsed.ref && parsed.path) {
+    const res = await fetch(
+      `${root}/contents/${parsed.path}?ref=${encodeURIComponent(parsed.ref)}`,
+      { headers: { ...ghHeaders(token), Accept: 'application/vnd.github.raw' } }
+    )
+    if (!res.ok) throw new Error(`GitHub a répondu HTTP ${res.status}`)
+    return { name: parsed.path.split('/').pop() ?? 'fichier', content: clip(await res.text()) }
+  }
+
+  if (parsed.kind === 'tree' && parsed.ref) {
+    const res = await fetch(`${root}/contents/${parsed.path ?? ''}?ref=${encodeURIComponent(parsed.ref)}`, {
+      headers: ghHeaders(token),
+    })
+    if (!res.ok) throw new Error(`GitHub a répondu HTTP ${res.status}`)
+    const items = (await res.json()) as Array<{ type: string; path: string; size?: number }>
+    const listing = items.map((i) => `${i.type === 'dir' ? '📁' : '📄'} ${i.path}${i.size ? ` (${Math.round(i.size / 1024)} Ko)` : ''}`).join('\n')
+    return { name: `${parsed.repo}/${parsed.path ?? ''}`, content: clip(`Contenu de ${parsed.owner}/${parsed.repo}/${parsed.path ?? ''} :\n\n${listing}`) }
+  }
+
+  // Dépôt racine : README + arborescence
+  const parts: string[] = []
+  try {
+    const readme = await fetch(`${root}/readme`, {
+      headers: { ...ghHeaders(token), Accept: 'application/vnd.github.raw' },
+    })
+    if (readme.ok) parts.push(`# README\n\n${clip(await readme.text())}`)
+  } catch {
+    /* pas de README */
+  }
+  const tree = await fetch(`${root}/git/trees/HEAD?recursive=1`, { headers: ghHeaders(token) })
+  if (tree.ok) {
+    const data = (await tree.json()) as { tree?: Array<{ path: string; type: string }> }
+    const files = (data.tree ?? []).filter((t) => t.type === 'blob').map((t) => t.path)
+    parts.push(`Arborescence (${files.length} fichiers) :\n\n${files.slice(0, 300).join('\n')}`)
+  }
+  if (parts.length === 0) throw new Error('Dépôt inaccessible (privé ? token GitHub requis dans Paramètres)')
+  return { name: `${parsed.owner}/${parsed.repo}`, content: parts.join('\n\n') }
+}
+
+/** Envoie un fichier dans un dépôt GitHub (crée ou met à jour). */
+export async function pushToGithub(
+  repo: string,
+  path: string,
+  content: string,
+  token: string,
+  message = 'Mise à jour depuis LEXOS CODEX'
+): Promise<string> {
+  const [owner, name] = repo.split('/')
+  if (!owner || !name) throw new Error('Dépôt invalide (attendu : owner/repo)')
+  const api = `https://api.github.com/repos/${owner}/${name}/contents/${path}`
+
+  let sha: string | undefined
+  const existing = await fetch(api, { headers: ghHeaders(token) })
+  if (existing.ok) {
+    const data = (await existing.json()) as { sha?: string }
+    sha = data.sha
+  } else if (existing.status !== 404) {
+    throw new Error(`GitHub a répondu HTTP ${existing.status}`)
+  }
+
+  const res = await fetch(api, {
+    method: 'PUT',
+    headers: { ...ghHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message,
+      content: btoa(unescape(encodeURIComponent(content))),
+      ...(sha ? { sha } : {}),
+    }),
+  })
+  if (!res.ok) throw new Error(`Envoi échoué (HTTP ${res.status})`)
+  const data = (await res.json()) as { content?: { html_url?: string } }
+  return data.content?.html_url ?? `https://github.com/${repo}/blob/main/${path}`
+}

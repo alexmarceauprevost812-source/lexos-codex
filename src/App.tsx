@@ -4,7 +4,7 @@ import ChatView from '@/sections/ChatView'
 import StudioView from '@/sections/StudioView'
 import FilesView from '@/sections/FilesView'
 import SettingsView from '@/sections/SettingsView'
-import { loadSettings, saveSettings, testConnection, type EngineSettings } from '@/lib/engine'
+import { fetchLocalModels, loadSettings, saveSettings, testConnection, type EngineSettings, type LocalModel } from '@/lib/engine'
 import { addFile, loadFiles, persistFiles, type FileRecord } from '@/lib/files'
 import { APP_VERSION, COMMIT_SHA } from '@/lib/update'
 
@@ -22,6 +22,7 @@ export default function App() {
   const [settings, setSettings] = useState<EngineSettings>(loadSettings)
   const [engineOnline, setEngineOnline] = useState(false)
   const [modelCount, setModelCount] = useState(0)
+  const [models, setModels] = useState<LocalModel[]>([])
   const [files, setFiles] = useState<FileRecord[]>(loadFiles)
 
   useEffect(() => {
@@ -33,9 +34,10 @@ export default function App() {
   }, [settings])
 
   const checkEngine = useCallback(async () => {
-    const info = await testConnection(settings)
+    const [info, list] = await Promise.all([testConnection(settings), fetchLocalModels(settings)])
     setEngineOnline(info.ok)
     setModelCount(info.models.length)
+    setModels(list)
     // Si aucun modèle configuré, prends le premier disponible sur le moteur local
     if (info.ok && info.models.length > 0 && !settings.model) {
       setSettings((prev) => ({ ...prev, model: info.models[0] }))
@@ -50,6 +52,10 @@ export default function App() {
 
   const saveFile = useCallback((f: Omit<FileRecord, 'id' | 'createdAt'>) => {
     setFiles((prev) => addFile(prev, f))
+  }, [])
+
+  const changeModel = useCallback((id: string) => {
+    setSettings((prev) => ({ ...prev, model: id }))
   }, [])
 
   // Installation PWA : capte l'événement du navigateur pour proposer l'installation
@@ -161,13 +167,34 @@ export default function App() {
       {/* ─── Vue principale ─── */}
       <main className="min-w-0 flex-1">
         {view === 'chat' && (
-          <ChatView settings={settings} engineOnline={engineOnline} files={files} onSaveFile={saveFile} />
+          <ChatView
+            settings={settings}
+            engineOnline={engineOnline}
+            files={files}
+            models={models}
+            onModelChange={changeModel}
+            onSaveFile={saveFile}
+          />
         )}
         {view === 'studio' && (
-          <StudioView settings={settings} engineOnline={engineOnline} files={files} onSaveFile={saveFile} />
+          <StudioView
+            settings={settings}
+            engineOnline={engineOnline}
+            files={files}
+            models={models}
+            onModelChange={changeModel}
+            onSaveFile={saveFile}
+          />
         )}
-        {view === 'files' && <FilesView files={files} onDelete={(id) => setFiles((p) => p.filter((f) => f.id !== id))} />}
-        {view === 'settings' && <SettingsView settings={settings} onChange={setSettings} />}
+        {view === 'files' && (
+          <FilesView
+            files={files}
+            onDelete={(id) => setFiles((p) => p.filter((f) => f.id !== id))}
+            githubToken={settings.githubToken}
+            githubRepo={settings.githubRepo}
+          />
+        )}
+        {view === 'settings' && <SettingsView settings={settings} models={models} onChange={setSettings} />}
       </main>
     </div>
   )

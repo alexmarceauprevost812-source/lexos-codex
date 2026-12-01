@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, Download, FileCode2, FolderOpen, Trash2, X } from 'lucide-react'
+import { Check, Copy, Download, FileCode2, FolderOpen, Github, Loader2, Trash2, X } from 'lucide-react'
 import { downloadFile, type FileRecord } from '@/lib/files'
 import { Highlight } from '@/lib/markdown'
+import { pushToGithub } from '@/lib/web'
 
 // ─── Vue Fichiers ────────────────────────────────────────────────────────────
 // Les fichiers produits par le chat / le studio s'accumulent ici.
@@ -10,13 +11,35 @@ import { Highlight } from '@/lib/markdown'
 export default function FilesView({
   files,
   onDelete,
+  githubToken,
+  githubRepo,
 }: {
   files: FileRecord[]
   onDelete: (id: string) => void
+  githubToken: string
+  githubRepo: string
 }) {
   const [openFile, setOpenFile] = useState<FileRecord | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [pushing, setPushing] = useState(false)
+  const [pushResult, setPushResult] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const pushGithub = async () => {
+    if (!openFile || pushing) return
+    setPushing(true)
+    setPushResult(null)
+    try {
+      if (!githubToken) throw new Error('Token GitHub manquant — renseigne-le dans Paramètres.')
+      if (!githubRepo) throw new Error('Dépôt cible manquant — renseigne « owner/repo » dans Paramètres.')
+      const url = await pushToGithub(githubRepo, openFile.name, openFile.content, githubToken)
+      setPushResult({ ok: true, text: url })
+    } catch (e) {
+      setPushResult({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setPushing(false)
+    }
+  }
 
   // Écriture fluide du code à l'ouverture (comme le streaming du chat)
   const [revealed, setRevealed] = useState('')
@@ -179,6 +202,13 @@ export default function FilesView({
                   <Download size={13} />
                 </button>
                 <button
+                  onClick={() => void pushGithub()}
+                  title={githubToken && githubRepo ? `Envoyer vers ${githubRepo}` : 'GitHub — configure le token et le dépôt dans Paramètres'}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-[#9c9aa6] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                >
+                  {pushing ? <Loader2 size={13} className="animate-spin" /> : <Github size={13} />}
+                </button>
+                <button
                   onClick={() => {
                     onDelete(openFile.id)
                     close()
@@ -197,6 +227,17 @@ export default function FilesView({
                 </button>
               </div>
             </div>
+            {pushResult && (
+              <button
+                onClick={() => (pushResult.ok ? window.open(pushResult.text, '_blank') : setPushResult(null))}
+                className={`border-b border-[#1c1c24] px-5 py-1.5 text-left text-[11px] transition-colors duration-200 ${
+                  pushResult.ok ? 'cursor-pointer text-[#4ade80] hover:bg-[#4ade80]/5' : 'cursor-pointer text-red-300 hover:bg-red-500/5'
+                }`}
+                title={pushResult.ok ? 'Ouvrir sur GitHub' : 'Cliquer pour fermer'}
+              >
+                {pushResult.ok ? `✓ Envoyé sur GitHub — ${pushResult.text}` : `✗ ${pushResult.text}`}
+              </button>
+            )}
             {typing && (
               <button
                 onClick={revealAll}
