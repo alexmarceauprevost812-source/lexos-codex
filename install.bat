@@ -13,14 +13,14 @@ if errorlevel 1 (
   exit /b 1
 )
 echo [1/3] Installation des dependances...
-call npm install
+call npm.cmd install
 if errorlevel 1 (
   echo [ERREUR] npm install a echoue.
   pause
   exit /b 1
 )
 echo [2/3] Compilation de l'application...
-call npm run build
+call npm.cmd run build
 if errorlevel 1 (
   echo [ERREUR] La compilation a echoue.
   pause
@@ -28,4 +28,4 @@ if errorlevel 1 (
 )
 echo [3/3] Lancement sur http://localhost:4173 ...
 start "" http://localhost:4173
-call npx vite preview --port 4173 --strictPort
+call npx.cmd vite preview --port 4173 --strictPort

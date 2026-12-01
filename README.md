@@ -44,6 +44,17 @@ npm run build    # dist/
 npm run preview  # sert dist/ sur http://localhost:4173
 ```
 
+### Dépannage PowerShell
+
+Si `npm` renvoie « l'exécution de scripts est désactivée sur ce système », autorise les
+scripts une seule fois pour ton utilisateur :
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+(Pas nécessaire pour `install.bat`, qui utilise `npm.cmd` — non concerné par cette politique.)
+
 ### Installer l'application (PWA)
 
 Lancée depuis `localhost` ou une URL HTTPS, LEXOS CODEX est installable comme une vraie
