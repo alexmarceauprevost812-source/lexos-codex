@@ -28,6 +28,8 @@ votre machine — l'application parle directement à un moteur local compatible 
 
 ### Depuis le terminal (Windows)
 
+Avec **cmd** : `install.bat` · Avec **PowerShell** : `.\install.bat`
+
 ```bat
 install.bat
 ```
