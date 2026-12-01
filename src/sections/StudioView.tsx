@@ -12,6 +12,7 @@ import {
   Square,
 } from 'lucide-react'
 import { demoStudioHtml, streamChat, type ChatMessage, type EngineSettings } from '@/lib/engine'
+import { Highlight } from '@/lib/markdown'
 import { nextFileName, type FileRecord } from '@/lib/files'
 
 const STUDIO_SYSTEM: ChatMessage = {
@@ -209,7 +210,9 @@ export default function StudioView({
                   />
                 ) : (
                   <pre className="h-full overflow-auto bg-[#0c0c0f] p-4 font-mono text-[12.5px] leading-relaxed text-[#e8e6ef]">
-                    <code>{html}</code>
+                    <code>
+                      <Highlight code={html} lang="html" />
+                    </code>
                   </pre>
                 )}
               </div>

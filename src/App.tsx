@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, FolderOpen, MessageSquareCode, MonitorPlay, Settings2 } from 'lucide-react'
+import { Download, FolderOpen, MessageSquareCode, MonitorPlay, Settings2 } from 'lucide-react'
 import ChatView from '@/sections/ChatView'
 import StudioView from '@/sections/StudioView'
 import FilesView from '@/sections/FilesView'
@@ -9,7 +9,7 @@ import { addFile, loadFiles, persistFiles, type FileRecord } from '@/lib/files'
 
 type View = 'chat' | 'studio' | 'files' | 'settings'
 
-const NAV: Array<{ id: View; label: string; icon: typeof Bot }> = [
+const NAV: Array<{ id: View; label: string; icon: typeof MonitorPlay }> = [
   { id: 'chat', label: 'Codex Chat', icon: MessageSquareCode },
   { id: 'studio', label: 'Studio', icon: MonitorPlay },
   { id: 'files', label: 'Fichiers', icon: FolderOpen },
@@ -51,14 +51,33 @@ export default function App() {
     setFiles((prev) => addFile(prev, f))
   }, [])
 
+  // Installation PWA : capte l'événement du navigateur pour proposer l'installation
+  const [installEvt, setInstallEvt] = useState<{ prompt: () => Promise<void> } | null>(null)
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault()
+      setInstallEvt(e as unknown as { prompt: () => Promise<void> })
+    }
+    window.addEventListener('beforeinstallprompt', handler)
+    return () => window.removeEventListener('beforeinstallprompt', handler)
+  }, [])
+
+  const installApp = async () => {
+    if (!installEvt) return
+    await installEvt.prompt()
+    setInstallEvt(null)
+  }
+
   return (
     <div className="flex h-screen min-h-0 bg-[#0a0a0c] text-[#f4f2ee]">
       {/* ─── Barre latérale ─── */}
       <aside className="flex w-60 shrink-0 flex-col border-r border-[#1c1c24] bg-[#0d0d11]">
         <div className="flex items-center gap-2.5 border-b border-[#1c1c24] px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ff6a00]/50 bg-[#ff6a00]/10 shadow-[0_0_18px_rgba(255,106,0,.35)]">
-            <Bot size={18} className="text-[#ff6a00]" />
-          </div>
+          <img
+            src="/icon-192.png"
+            alt="LEXOS"
+            className="h-9 w-9 rounded-xl border border-[#ff6a00]/50 shadow-[0_0_18px_rgba(255,106,0,.35)]"
+          />
           <div>
             <p className="text-sm font-bold tracking-wide text-white">
               LEXOS<span className="text-[#ff6a00]">·</span>CODEX
@@ -114,6 +133,24 @@ export default function App() {
               Configurer le moteur
             </button>
           )}
+          {installEvt && (
+            <button
+              onClick={() => void installApp()}
+              className="neon-btn mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-2 py-2 text-[11px] font-semibold text-white transition-all duration-200 hover:brightness-110"
+            >
+              <Download size={12} /> Installer l'app
+            </button>
+          )}
+        </div>
+
+        {/* Tagline LEXOS */}
+        <div className="border-t border-[#1c1c24] px-5 py-3">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6b6975]">
+            LEXOS Terminal Pro
+          </p>
+          <p className="mt-0.5 text-[9px] uppercase tracking-wider text-[#3f3e49]">
+            Développement · Cybersécurité · IA
+          </p>
         </div>
       </aside>
 

@@ -21,16 +21,32 @@ votre machine — l'application parle directement à un moteur local compatible 
   test de connexion intégré avec liste des modèles.
 - **Mode démo** — si aucun moteur n'est détecté, l'interface reste entièrement navigable avec des
   réponses simulées (bien signalé dans l'UI).
-- **Vérification en conditions réelles** — testée contre un vrai Ollama local
-  (réponse du modèle en streaming, génération Studio d'une page complète, cycle fichier complet).
+- **Coloration néon** — les blocs de code (chat, studio, fichiers) sont colorés avec une
+  palette néon : mots-clés orange, chaînes turquoise, nombres rose, fonctions dorées.
 
 ## Démarrage
+
+### Depuis le terminal (Windows)
+
+```bat
+install.bat
+```
+
+Le script vérifie Node.js, installe les dépendances, compile et lance
+http://localhost:4173. Sinon, manuellement :
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # dist/
+npm run preview  # sert dist/ sur http://localhost:4173
 ```
+
+### Installer l'application (PWA)
+
+Lancée depuis `localhost` ou une URL HTTPS, LEXOS CODEX est installable comme une vraie
+application de bureau : bouton **« Installer l'app »** dans la barre latérale (prompt natif du
+navigateur), icône LEXOS, thème orange néon, fonctionnement hors-ligne (service worker).
 
 ## Utiliser un vrai moteur local
 

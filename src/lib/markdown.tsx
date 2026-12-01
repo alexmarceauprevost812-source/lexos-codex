@@ -123,6 +123,97 @@ function renderText(text: string): ReactNode {
   return <div className="space-y-2">{out}</div>
 }
 
+// ─── Coloration syntaxique néon ─────────────────────────────────────────────
+
+type Group = 'js' | 'py' | 'html' | 'css' | 'sh' | 'gen'
+
+function groupOf(lang: string): Group {
+  const l = lang.toLowerCase()
+  if (['js', 'jsx', 'ts', 'tsx', 'javascript', 'typescript', 'json'].includes(l)) return 'js'
+  if (['py', 'python'].includes(l)) return 'py'
+  if (['html', 'xml', 'vue', 'svelte', 'svg'].includes(l)) return 'html'
+  if (['css', 'scss', 'less'].includes(l)) return 'css'
+  if (['sh', 'bash', 'shell', 'zsh', 'bat', 'ps1'].includes(l)) return 'sh'
+  return 'gen'
+}
+
+// chaque règle : [classe CSS, source regex]
+const RULES: Record<Group, Array<[string, string]>> = {
+  js: [
+    ['c', String.raw`\/\*[\s\S]*?\*\/|\/\/[^\n]*`],
+    ['s', String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|` + '`(?:[^`\\\\]|\\\\.)*`'],
+    ['n', String.raw`\b\d[\d_]*(?:\.\d+)?\b`],
+    ['k', String.raw`\b(?:const|let|var|function|return|if|else|for|while|do|import|from|export|default|class|new|await|async|try|catch|finally|throw|switch|case|break|continue|typeof|instanceof|of|in|interface|type|extends|implements|this|super|null|undefined|true|false|void|delete|yield|static|get|set|as|readonly|public|private|protected|enum|declare|package)\b`],
+    ['f', String.raw`[A-Za-z_$][\w$]*(?=\s*\()`],
+  ],
+  py: [
+    ['c', String.raw`#[^\n]*`],
+    ['s', String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|'''[\s\S]*?'''|"""[\s\S]*?"""`],
+    ['n', String.raw`\b\d[\d_]*(?:\.\d+)?\b`],
+    ['k', String.raw`\b(?:def|class|return|if|elif|else|for|while|in|not|and|or|import|from|as|with|try|except|finally|raise|lambda|pass|break|continue|global|nonlocal|assert|del|yield|async|await|True|False|None|self|print|is)\b`],
+    ['f', String.raw`[A-Za-z_]\w*(?=\s*\()`],
+  ],
+  html: [
+    ['c', String.raw`<!--[\s\S]*?-->`],
+    ['s', String.raw`"[^"\n]*"|'[^'\n]*'`],
+    ['k', String.raw`<!DOCTYPE[^>]*`],
+    ['t', String.raw`<\/?[a-zA-Z][\w-]*|\/?>`],
+    ['a', String.raw`[a-zA-Z-]+(?==)`],
+  ],
+  css: [
+    ['c', String.raw`\/\*[\s\S]*?\*\/`],
+    ['s', String.raw`"[^"\n]*"|'[^'\n]*'`],
+    ['k', String.raw`@[\w-]+`],
+    ['p', String.raw`[a-z-]+(?=\s*:)`],
+    ['n', String.raw`#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms|deg|fr|ch|dvh)?\b`],
+    ['f', String.raw`\.[\w-]+|::?[\w-]+`],
+  ],
+  sh: [
+    ['c', String.raw`#[^\n]*`],
+    ['s', String.raw`"[^"\n]*"|'[^'\n]*'`],
+    ['k', String.raw`\b(?:if|then|else|elif|fi|for|while|do|done|case|esac|function|in|echo|cd|export|local|return|exit|source|alias|set|unset|read|printf)\b`],
+    ['f', String.raw`\$\{?\w+\}?|[A-Za-z_][\w-]*(?=\s*\()`],
+    ['n', String.raw`\b\d+\b`],
+  ],
+  gen: [
+    ['c', String.raw`#[^\n]*|\/\/[^\n]*`],
+    ['s', String.raw`"[^"\n]*"|'[^'\n]*'`],
+    ['n', String.raw`\b\d+(?:\.\d+)?\b`],
+  ],
+}
+
+/**
+ * Colorise un bloc de code avec une palette néon sur fond sombre.
+ * Renvoie un tableau de <span> — React échappe le texte automatiquement.
+ */
+export function Highlight({ code, lang }: { code: string; lang: string }): ReactNode {
+  const rules = RULES[groupOf(lang)]
+  const names = rules.map(([cls], i) => `${cls}${i}`)
+  const re = new RegExp(rules.map(([, src], i) => `(?<${names[i]}>${src})`).join('|'), 'gms')
+  const out: ReactNode[] = []
+  let last = 0
+  let m: RegExpExecArray | null
+  let key = 0
+  while ((m = re.exec(code)) !== null) {
+    if (m.index > last) out.push(code.slice(last, m.index))
+    const g = m.groups ?? {}
+    for (const name of names) {
+      if (g[name] !== undefined) {
+        out.push(
+          <span key={key++} className={`tk-${name.replace(/\d+$/, '')}`}>
+            {g[name]}
+          </span>
+        )
+        break
+      }
+    }
+    last = m.index + m[0].length
+    if (m[0].length === 0) re.lastIndex++ // sécurité anti-boucle infinie
+  }
+  if (last < code.length) out.push(code.slice(last))
+  return <>{out}</>
+}
+
 // ─── Bloc de code avec boutons ───────────────────────────────────────────────
 
 export function CodeBlock({
@@ -174,7 +265,9 @@ export function CodeBlock({
         </div>
       </div>
       <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-[#e8e6ef]">
-        <code>{code}</code>
+        <code>
+          <Highlight code={code} lang={lang} />
+        </code>
       </pre>
     </div>
   )

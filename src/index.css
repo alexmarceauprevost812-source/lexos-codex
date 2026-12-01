@@ -123,6 +123,20 @@
   background-size: 32px 32px;
 }
 
+/* ─── Coloration syntaxique néon ─── */
+.tk-c { color: #63616e; font-style: italic; }
+.tk-s { color: #5eead4; text-shadow: 0 0 10px rgba(94, 234, 212, 0.4); }
+.tk-n { color: #f472b6; text-shadow: 0 0 10px rgba(244, 114, 182, 0.35); }
+.tk-k {
+  color: #ff6a00;
+  font-weight: 600;
+  text-shadow: 0 0 12px rgba(255, 106, 0, 0.5);
+}
+.tk-f { color: #ffd166; text-shadow: 0 0 10px rgba(255, 209, 102, 0.3); }
+.tk-t { color: #ff8534; text-shadow: 0 0 10px rgba(255, 133, 52, 0.35); }
+.tk-a { color: #7dd3fc; text-shadow: 0 0 10px rgba(125, 211, 252, 0.3); }
+.tk-p { color: #c4b5fd; text-shadow: 0 0 10px rgba(196, 181, 253, 0.3); }
+
 /* ─── Scrollbars ─── */
 ::-webkit-scrollbar {
   width: 10px;

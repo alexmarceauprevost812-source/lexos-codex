@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Cpu, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
+import { Check, Copy, Cpu, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
 import { testConnection, type EngineInfo, type EngineSettings } from '@/lib/engine'
 
 export default function SettingsView({
@@ -11,6 +11,17 @@ export default function SettingsView({
 }) {
   const [info, setInfo] = useState<EngineInfo | null>(null)
   const [testing, setTesting] = useState(false)
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null)
+
+  const copyCmd = async (cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd)
+    } catch {
+      /* ignore */
+    }
+    setCopiedCmd(cmd)
+    setTimeout(() => setCopiedCmd(null), 1500)
+  }
 
   const set = (patch: Partial<EngineSettings>) => onChange({ ...settings, ...patch })
 
@@ -147,9 +158,37 @@ export default function SettingsView({
             <h2 className="text-sm font-semibold text-white">Démarrer un moteur local</h2>
             <ol className="mt-2 list-decimal list-inside space-y-1">
               <li>Installe <span className="font-mono text-[#ffb27a]">Ollama</span> (ollama.com) ou <span className="font-mono text-[#ffb27a]">LM Studio</span></li>
-              <li>Télécharge un modèle : <span className="font-mono text-[#ffb27a]">ollama pull qwen2.5-coder:7b</span></li>
-              <li>Lance le serveur, puis reviens ici et clique « Tester la connexion »</li>
+              <li>Télécharge un modèle de code (voir les commandes ci-dessous)</li>
+              <li>Reviens ici et clique « Tester la connexion »</li>
             </ol>
+            <p className="mt-4 text-[10px] font-medium uppercase tracking-widest text-[#6b6975]">
+              Commandes terminal
+            </p>
+            <div className="mt-2 space-y-2">
+              {[
+                { cmd: 'winget install Ollama.Ollama', hint: 'Installer Ollama (Windows)' },
+                { cmd: 'ollama pull qwen2.5-coder:7b', hint: 'Télécharger un modèle de code' },
+                { cmd: 'ollama serve', hint: 'Lancer le serveur (sinon déjà actif)' },
+              ].map(({ cmd, hint }) => (
+                <div
+                  key={cmd}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[#1e1e26] bg-[#0c0c0f] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-mono text-[12px] text-[#5eead4]">{cmd}</p>
+                    <p className="text-[10px] text-[#6b6975]">{hint}</p>
+                  </div>
+                  <button
+                    onClick={() => copyCmd(cmd)}
+                    title="Copier la commande"
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9c9aa6] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                  >
+                    {copiedCmd === cmd ? <Check size={12} className="text-[#4ade80]" /> : <Copy size={12} />}
+                    {copiedCmd === cmd ? 'Copié' : 'Copier'}
+                  </button>
+                </div>
+              ))}
+            </div>
           </section>
         </div>
       </div>

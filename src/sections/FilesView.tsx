@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Copy, Download, FileCode2, FolderOpen, Trash2, X } from 'lucide-react'
 import { downloadFile, type FileRecord } from '@/lib/files'
+import { Highlight } from '@/lib/markdown'
 
 // ─── Vue Fichiers ────────────────────────────────────────────────────────────
 // Les fichiers produits par le chat / le studio s'accumulent ici.
@@ -159,7 +160,9 @@ export default function FilesView({
               </div>
             </div>
             <pre className="min-h-0 flex-1 overflow-auto p-5 font-mono text-[13px] leading-relaxed text-[#e8e6ef]">
-              <code>{openFile.content}</code>
+              <code>
+                <Highlight code={openFile.content} lang={openFile.lang} />
+              </code>
             </pre>
           </div>
         </div>
