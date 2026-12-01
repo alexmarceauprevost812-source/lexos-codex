@@ -1,73 +1,60 @@
-# React + TypeScript + Vite
+# REA·STUDIO — Moteur IA local
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Studio de développement 100 % local avec IA : **chat type Codex** + **studio de génération
+d'applications type v0**, thème noir, boutons orange néon, texte blanc. Aucune donnée ne quitte
+votre machine — l'application parle directement à un moteur local compatible OpenAI.
 
-Currently, two official plugins are available:
+![stack](https://img.shields.io/badge/stack-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Vite%20%C2%B7%20Tailwind-ff6a00)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Fonctionnalités
 
-## React Compiler
+- **Codex Chat** — conversation en streaming avec le modèle local, rendu Markdown
+  (titres, listes, blocs de code avec copie).
+- **Le code devient des fichiers** — chaque bloc de code a un bouton **« Fichier »** qui l'envoie
+  dans le panneau **Fichiers**. Un clic sur un fichier ouvre un panneau latéral **fermé par
+  défaut**, avec une **animation fluide** (translation + fondu, Échap pour fermer).
+- **Studio (type v0)** — décrivez une application, REA génère un fichier HTML complet et autonome,
+  affiché en **aperçu live** dans un iframe bac à sable ; itérez (« change les couleurs en bleu… »)
+  et réécrivez le fichier. Aperçu / Code, copie, téléchargement.
+- **Moteur local réel** — compatible **Ollama** (`http://localhost:11434/v1`) et
+  **LM Studio** (`http://localhost:1234/v1`), clé API optionnelle, température réglable,
+  test de connexion intégré avec liste des modèles.
+- **Mode démo** — si aucun moteur n'est détecté, l'interface reste entièrement navigable avec des
+  réponses simulées (bien signalé dans l'UI).
+- **Vérification en conditions réelles** — testée contre un vrai Ollama local
+  (réponse du modèle en streaming, génération Studio d'une page complète, cycle fichier complet).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Démarrage
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # dist/
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Utiliser un vrai moteur local
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+1. Installez [Ollama](https://ollama.com) ou LM Studio.
+2. Téléchargez un modèle de code : `ollama pull qwen2.5-coder:7b`
+3. Lancez le serveur, ouvrez **Paramètres** dans REA Studio, cliquez **Tester la connexion**,
+   puis choisissez un modèle.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Structure
+
 ```
+src/
+  lib/engine.ts       # client OpenAI-compatible local (streaming SSE, mode démo)
+  lib/files.ts        # store fichiers (localStorage) + téléchargement
+  lib/markdown.tsx    # rendu Markdown chat + blocs de code
+  sections/ChatView.tsx    # chat Codex
+  sections/StudioView.tsx  # générateur d'apps type v0
+  sections/FilesView.tsx   # fichiers + panneau animé
+  sections/SettingsView.tsx# paramètres du moteur
+  App.tsx                # coquille IDE + état moteur
+```
+
+## Notes
+
+- Les conversations et fichiers sont stockés dans le `localStorage` du navigateur (frontend-only,
+  pas de backend).
+- L'aperçu Studio tourne dans un `iframe` avec `sandbox="allow-scripts"`.
