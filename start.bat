@@ -21,8 +21,8 @@ echo Serveur en arriere-plan sur http://localhost:4173
 echo (fenetre minimisee "LEXOS CODEX Serveur" — la fermer arretera l'app)
 start "LEXOS CODEX Serveur" /min cmd /c "npx.cmd vite preview --port 4173 --strictPort"
 
-timeout /t 3 /nobreak >nul
+ping -n 4 127.0.0.1 >nul
 start "" http://localhost:4173
 echo.
 echo C'est pret — le terminal se ferme, le serveur continue.
-timeout /t 3 >nul
+ping -n 4 127.0.0.1 >nul
