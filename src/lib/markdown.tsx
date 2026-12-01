@@ -1,0 +1,204 @@
+import { useState, type ReactNode } from 'react'
+import { Check, Copy, FilePlus2 } from 'lucide-react'
+
+// ─── Mini moteur Markdown (chat) ─────────────────────────────────────────────
+
+export interface CodeSegment {
+  lang: string
+  code: string
+}
+
+/** Découpe le texte en segments alternés texte / blocs de code ```...```. */
+export function splitSegments(text: string): Array<{ type: 'text' | 'code'; content: string; lang?: string }> {
+  const parts = text.split('```')
+  return parts.map((part, i) => {
+    if (i % 2 === 0) return { type: 'text' as const, content: part }
+    const nl = part.indexOf('\n')
+    const lang = nl === -1 ? part.trim() : part.slice(0, nl).trim()
+    const code = nl === -1 ? '' : part.slice(nl + 1)
+    return { type: 'code' as const, content: code.replace(/\n$/, ''), lang: lang || 'code' }
+  })
+}
+
+function inlineFormat(line: string, keyBase: string): ReactNode[] {
+  // `code` → <code>, **gras** → <strong>, *italique* → <em>
+  const nodes: ReactNode[] = []
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g
+  let last = 0
+  let m: RegExpExecArray | null
+  let k = 0
+  while ((m = re.exec(line)) !== null) {
+    if (m.index > last) nodes.push(line.slice(last, m.index))
+    const tok = m[0]
+    const key = `${keyBase}-${k++}`
+    if (tok.startsWith('`')) {
+      nodes.push(
+        <code key={key} className="rounded bg-black/50 px-1.5 py-0.5 text-[13px] text-[#ffb27a] border border-[#2a2a33]">
+          {tok.slice(1, -1)}
+        </code>
+      )
+    } else if (tok.startsWith('**')) {
+      nodes.push(<strong key={key} className="text-white font-semibold">{tok.slice(2, -2)}</strong>)
+    } else {
+      nodes.push(<em key={key}>{tok.slice(1, -1)}</em>)
+    }
+    last = m.index + tok.length
+  }
+  if (last < line.length) nodes.push(line.slice(last))
+  return nodes
+}
+
+function renderText(text: string): ReactNode {
+  const lines = text.split('\n')
+  const out: ReactNode[] = []
+  let list: string[] | null = null
+  let listOrdered = false
+
+  const flushList = (key: string) => {
+    if (!list || list.length === 0) {
+      list = null
+      return
+    }
+    const items = list
+    out.push(
+      listOrdered ? (
+        <ol key={key} className="list-decimal list-inside space-y-1 text-[#c9c7d1]">
+          {items.map((it, i) => <li key={i}>{inlineFormat(it, `${key}-${i}`)}</li>)}
+        </ol>
+      ) : (
+        <ul key={key} className="list-disc list-inside space-y-1 text-[#c9c7d1]">
+          {items.map((it, i) => <li key={i}>{inlineFormat(it, `${key}-${i}`)}</li>)}
+        </ul>
+      )
+    )
+    list = null
+  }
+
+  lines.forEach((line, idx) => {
+    const key = `l${idx}`
+    if (/^\s*$/.test(line)) {
+      flushList(key)
+      return
+    }
+    const h = line.match(/^(#{1,4})\s+(.*)$/)
+    if (h) {
+      flushList(key)
+      const level = h[1].length
+      const cls =
+        level === 1 ? 'text-xl font-bold text-white' :
+        level === 2 ? 'text-lg font-bold text-white' :
+        'text-base font-semibold text-white'
+      out.push(<p key={key} className={`${cls} pt-2`}>{inlineFormat(h[2], key)}</p>)
+      return
+    }
+    const quote = line.match(/^>\s?(.*)$/)
+    if (quote) {
+      flushList(key)
+      out.push(
+        <p key={key} className="border-l-2 border-[#ff6a00] pl-3 text-[13px] text-[#9c9aa6] italic">
+          {inlineFormat(quote[1], key)}
+        </p>
+      )
+      return
+    }
+    const ul = line.match(/^\s*[-*]\s+(.*)$/)
+    if (ul) {
+      if (listOrdered) flushList(key)
+      list = list ?? []
+      list.push(ul[1])
+      return
+    }
+    const ol = line.match(/^\s*\d+\.\s+(.*)$/)
+    if (ol) {
+      if (list && !listOrdered) flushList(key)
+      listOrdered = true
+      list = list ?? []
+      list.push(ol[1])
+      return
+    }
+    flushList(key)
+    out.push(<p key={key} className="text-[#d8d6e0] leading-relaxed">{inlineFormat(line, key)}</p>)
+  })
+  flushList('end')
+  return <div className="space-y-2">{out}</div>
+}
+
+// ─── Bloc de code avec boutons ───────────────────────────────────────────────
+
+export function CodeBlock({
+  lang,
+  code,
+  onSave,
+}: {
+  lang: string
+  code: string
+  onSave?: (code: string, lang: string) => void
+}) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = code
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#26262e] bg-[#0c0c0f] my-2">
+      <div className="flex items-center justify-between border-b border-[#1e1e26] bg-[#121217] px-4 py-2">
+        <span className="font-mono text-xs uppercase tracking-widest text-[#ff8534]">{lang}</span>
+        <div className="flex items-center gap-1">
+          {onSave && (
+            <button
+              onClick={() => onSave(code, lang)}
+              title="Enregistrer en fichier"
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-[#9c9aa6] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+            >
+              <FilePlus2 size={13} /> Fichier
+            </button>
+          )}
+          <button
+            onClick={copy}
+            title="Copier le code"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-[#9c9aa6] transition-colors duration-200 hover:bg-white/5 hover:text-white"
+          >
+            {copied ? <Check size={13} className="text-[#4ade80]" /> : <Copy size={13} />}
+            {copied ? 'Copié' : 'Copier'}
+          </button>
+        </div>
+      </div>
+      <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-[#e8e6ef]">
+        <code>{code}</code>
+      </pre>
+    </div>
+  )
+}
+
+// ─── Rendu Markdown complet ──────────────────────────────────────────────────
+
+export function Markdown({
+  text,
+  onSave,
+}: {
+  text: string
+  onSave?: (code: string, lang: string) => void
+}) {
+  const segments = splitSegments(text)
+  return (
+    <div>
+      {segments.map((seg, i) =>
+        seg.type === 'code' ? (
+          <CodeBlock key={i} lang={seg.lang ?? 'code'} code={seg.content} onSave={onSave} />
+        ) : (
+          <div key={i}>{renderText(seg.content)}</div>
+        )
+      )}
+    </div>
+  )
+}

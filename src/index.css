@@ -1,0 +1,144 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 9% 4%;
+    --foreground: 40 20% 96%;
+    --card: 240 7% 6%;
+    --card-foreground: 40 20% 96%;
+    --popover: 240 7% 6%;
+    --popover-foreground: 40 20% 96%;
+    --primary: 24 100% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 11%;
+    --secondary-foreground: 40 20% 96%;
+    --muted: 240 5% 11%;
+    --muted-foreground: 250 5% 63%;
+    --accent: 24 100% 50%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 5% 14%;
+    --input: 240 5% 14%;
+    --ring: 24 100% 50%;
+    --radius: 0.625rem;
+    --sidebar-background: 240 9% 5%;
+    --sidebar-foreground: 40 20% 96%;
+    --sidebar-primary: 24 100% 50%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 240 5% 11%;
+    --sidebar-accent-foreground: 40 20% 96%;
+    --sidebar-border: 240 5% 14%;
+    --sidebar-ring: 24 100% 50%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  }
+
+  ::selection {
+    background: rgba(255, 106, 0, 0.35);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid #ff6a00;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* ─── Bouton néon orange ─── */
+.neon-btn {
+  background: linear-gradient(180deg, #ff7d1f 0%, #ff6a00 100%);
+  border: 1px solid rgba(255, 160, 90, 0.5);
+  box-shadow:
+    0 0 10px rgba(255, 106, 0, 0.45),
+    0 0 28px rgba(255, 106, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* ─── Point de statut pulsant ─── */
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.status-dot.online {
+  background: #ff6a00;
+  box-shadow: 0 0 8px rgba(255, 106, 0, 0.9);
+  animation: pulse-neon 2s ease-in-out infinite;
+}
+
+.status-dot.offline {
+  background: #4a4a55;
+}
+
+@keyframes pulse-neon {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(255, 106, 0, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(255, 106, 0, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot.online {
+    animation: none;
+  }
+}
+
+/* ─── Grille de fond subtile ─── */
+.panel-grid {
+  background-image:
+    linear-gradient(rgba(255, 106, 0, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 106, 0, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* ─── Scrollbars ─── */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0c0c0f;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #26262e;
+  border-radius: 6px;
+  border: 2px solid #0c0c0f;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ff6a00;
+}

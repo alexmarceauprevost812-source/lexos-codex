@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Bot, FolderOpen, MessageSquareCode, MonitorPlay, Settings2 } from 'lucide-react'
+import ChatView from '@/sections/ChatView'
+import StudioView from '@/sections/StudioView'
+import FilesView from '@/sections/FilesView'
+import SettingsView from '@/sections/SettingsView'
+import { loadSettings, saveSettings, testConnection, type EngineSettings } from '@/lib/engine'
+import { addFile, loadFiles, persistFiles, type FileRecord } from '@/lib/files'
+
+type View = 'chat' | 'studio' | 'files' | 'settings'
+
+const NAV: Array<{ id: View; label: string; icon: typeof Bot }> = [
+  { id: 'chat', label: 'Codex Chat', icon: MessageSquareCode },
+  { id: 'studio', label: 'Studio', icon: MonitorPlay },
+  { id: 'files', label: 'Fichiers', icon: FolderOpen },
+  { id: 'settings', label: 'Paramètres', icon: Settings2 },
+]
+
+export default function App() {
+  const [view, setView] = useState<View>('chat')
+  const [settings, setSettings] = useState<EngineSettings>(loadSettings)
+  const [engineOnline, setEngineOnline] = useState(false)
+  const [modelCount, setModelCount] = useState(0)
+  const [files, setFiles] = useState<FileRecord[]>(loadFiles)
+
+  useEffect(() => {
+    persistFiles(files)
+  }, [files])
+
+  useEffect(() => {
+    saveSettings(settings)
+  }, [settings])
+
+  const checkEngine = useCallback(async () => {
+    const info = await testConnection(settings)
+    setEngineOnline(info.ok)
+    setModelCount(info.models.length)
+    // Si aucun modèle configuré, prends le premier disponible sur le moteur local
+    if (info.ok && info.models.length > 0 && !settings.model) {
+      setSettings((prev) => ({ ...prev, model: info.models[0] }))
+    }
+  }, [settings])
+
+  useEffect(() => {
+    void checkEngine()
+    const t = window.setInterval(() => void checkEngine(), 20000)
+    return () => window.clearInterval(t)
+  }, [checkEngine])
+
+  const saveFile = useCallback((f: Omit<FileRecord, 'id' | 'createdAt'>) => {
+    setFiles((prev) => addFile(prev, f))
+  }, [])
+
+  return (
+    <div className="flex h-screen min-h-0 bg-[#0a0a0c] text-[#f4f2ee]">
+      {/* ─── Barre latérale ─── */}
+      <aside className="flex w-60 shrink-0 flex-col border-r border-[#1c1c24] bg-[#0d0d11]">
+        <div className="flex items-center gap-2.5 border-b border-[#1c1c24] px-5 py-4">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ff6a00]/50 bg-[#ff6a00]/10 shadow-[0_0_18px_rgba(255,106,0,.35)]">
+            <Bot size={18} className="text-[#ff6a00]" />
+          </div>
+          <div>
+            <p className="text-sm font-bold tracking-wide text-white">
+              REA<span className="text-[#ff6a00]">·</span>STUDIO
+            </p>
+            <p className="text-[10px] uppercase tracking-widest text-[#6b6975]">moteur IA local</p>
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-1 p-3">
+          {NAV.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => setView(id)}
+              className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-sm transition-all duration-200 ${
+                view === id
+                  ? 'bg-[#ff6a00]/10 font-semibold text-white'
+                  : 'text-[#9c9aa6] hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              {view === id && (
+                <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-[#ff6a00] shadow-[0_0_8px_rgba(255,106,0,.8)]" />
+              )}
+              <Icon size={16} className={view === id ? 'text-[#ff6a00]' : ''} />
+              {label}
+              {id === 'files' && files.length > 0 && (
+                <span className="ml-auto rounded-full bg-[#ff6a00]/15 px-2 py-0.5 font-mono text-[10px] text-[#ff8534]">
+                  {files.length}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        {/* État du moteur */}
+        <div className="m-3 rounded-xl border border-[#23232b] bg-[#101014] p-3">
+          <div className="flex items-center gap-2">
+            <span className={`status-dot ${engineOnline ? 'online' : 'offline'}`} />
+            <p className="text-xs font-semibold text-white">
+              {engineOnline ? 'Moteur local en ligne' : 'Mode démo'}
+            </p>
+          </div>
+          <p className="mt-1 truncate font-mono text-[10px] text-[#6b6975]" title={settings.baseUrl}>
+            {settings.baseUrl}
+          </p>
+          {engineOnline && (
+            <p className="mt-0.5 text-[10px] text-[#ff8534]">{modelCount} modèle{modelCount > 1 ? 's' : ''}</p>
+          )}
+          {!engineOnline && (
+            <button
+              onClick={() => setView('settings')}
+              className="mt-2 w-full cursor-pointer rounded-lg border border-[#ff6a00]/40 bg-[#ff6a00]/10 px-2 py-1.5 text-[11px] font-medium text-[#ff8534] transition-colors duration-200 hover:bg-[#ff6a00]/20"
+            >
+              Configurer le moteur
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* ─── Vue principale ─── */}
+      <main className="min-w-0 flex-1">
+        {view === 'chat' && (
+          <ChatView settings={settings} engineOnline={engineOnline} files={files} onSaveFile={saveFile} />
+        )}
+        {view === 'studio' && (
+          <StudioView settings={settings} engineOnline={engineOnline} files={files} onSaveFile={saveFile} />
+        )}
+        {view === 'files' && <FilesView files={files} onDelete={(id) => setFiles((p) => p.filter((f) => f.id !== id))} />}
+        {view === 'settings' && <SettingsView settings={settings} onChange={setSettings} />}
+      </main>
+    </div>
+  )
+}

@@ -1,0 +1,191 @@
+// ─── REA Engine ──────────────────────────────────────────────────────────────
+// Client compatible API OpenAI (Ollama, LM Studio, llama.cpp, vLLM…)
+// Tout reste 100 % local : l'application parle directement au serveur local.
+
+export interface EngineSettings {
+  baseUrl: string
+  apiKey: string
+  model: string
+  temperature: number
+}
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+export interface EngineInfo {
+  ok: boolean
+  models: string[]
+  error?: string
+}
+
+export const DEFAULT_SETTINGS: EngineSettings = {
+  baseUrl: 'http://localhost:11434/v1',
+  apiKey: '',
+  model: '',
+  temperature: 0.7,
+}
+
+const SETTINGS_KEY = 'rea.settings'
+
+export function loadSettings(): EngineSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY)
+    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<EngineSettings>) }
+  } catch {
+    /* ignore */
+  }
+  return { ...DEFAULT_SETTINGS }
+}
+
+export function saveSettings(s: EngineSettings): void {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
+}
+
+function authHeaders(s: EngineSettings): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (s.apiKey) h['Authorization'] = `Bearer ${s.apiKey}`
+  return h
+}
+
+function base(s: EngineSettings): string {
+  return s.baseUrl.replace(/\/+$/, '')
+}
+
+/** Vérifie la connexion au moteur local et récupère la liste des modèles. */
+export async function testConnection(s: EngineSettings): Promise<EngineInfo> {
+  try {
+    const res = await fetch(`${base(s)}/models`, { headers: authHeaders(s) })
+    if (!res.ok) return { ok: false, models: [], error: `HTTP ${res.status}` }
+    const data = (await res.json()) as { data?: Array<{ id?: string; name?: string }> }
+    const models = (data.data ?? [])
+      .map((m) => m.id ?? m.name)
+      .filter((x): x is string => typeof x === 'string' && x.length > 0)
+    return { ok: true, models }
+  } catch (e) {
+    return { ok: false, models: [], error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
+ * Stream une conversation chat/completions (SSE) et appelle onToken par morceau.
+ * Renvoie le texte complet accumulé.
+ */
+export async function streamChat(
+  s: EngineSettings,
+  messages: ChatMessage[],
+  opts: { signal?: AbortSignal; onToken: (chunk: string) => void }
+): Promise<string> {
+  const res = await fetch(`${base(s)}/chat/completions`, {
+    method: 'POST',
+    headers: authHeaders(s),
+    signal: opts.signal,
+    body: JSON.stringify({
+      model: s.model,
+      messages,
+      temperature: s.temperature,
+      stream: true,
+    }),
+  })
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Moteur HTTP ${res.status}${text ? ` — ${text.slice(0, 200)}` : ''}`)
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let full = ''
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) continue
+      const payload = trimmed.slice(5).trim()
+      if (payload === '[DONE]') continue
+      try {
+        const json = JSON.parse(payload) as {
+          choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>
+        }
+        const chunk = json.choices?.[0]?.delta?.content ?? json.choices?.[0]?.message?.content ?? ''
+        if (chunk) {
+          full += chunk
+          opts.onToken(chunk)
+        }
+      } catch {
+        /* ligne SSE incomplète, ignorée */
+      }
+    }
+  }
+  return full
+}
+
+// ─── Mode démo ───────────────────────────────────────────────────────────────
+// Quand aucun moteur local ne répond, REA simule un moteur pour que l'interface
+// reste démontrable de bout en bout (bien signalé dans l'UI).
+
+export function demoReply(prompt: string): string {
+  const short = prompt.length > 80 ? prompt.slice(0, 80) + '…' : prompt
+  return [
+    `> **Mode démo** — aucun moteur local détecté (Ollaria/LM Studio introuvable). Voici la réponse simulée de REA pour : « ${short} »`,
+    '',
+    'Voici une structure de réponse type, avec le code extrait dans le panneau **Fichiers** :',
+    '',
+    '```ts',
+    `// rea-demo.ts`,
+    `export function solve(input: string): string {`,
+    `  // ${short}`,
+    `  return input.trim().toUpperCase()`,
+    `}`,
+    '```',
+    '',
+    '### Étapes',
+    '',
+    '1. **Analyser** la demande et le contexte du projet',
+    '2. **Proposer** un plan de code découpé en fichiers',
+    '3. **Écrire** le code, testé et commenté',
+    '',
+    'Active un vrai moteur local dans **Paramètres** pour obtenir des réponses réelles.',
+  ].join('\n')
+}
+
+export function demoStudioHtml(prompt: string): string {
+  const safe = prompt.replace(/[<>&"]/g, '').slice(0, 60) || 'Application générée'
+  return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>${safe}</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { min-height:100vh; background:#0a0a0c; color:#f4f2ee; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px; padding:40px; }
+  h1 { font-size:clamp(28px,5vw,52px); font-weight:700; text-align:center; }
+  h1 span { color:#ff6a00; text-shadow:0 0 24px rgba(255,106,0,.6); }
+  p { color:#9c9aa6; text-align:center; max-width:60ch; line-height:1.6; }
+  button { background:#ff6a00; color:#fff; border:none; padding:14px 32px; border-radius:10px; font-size:16px; font-weight:600; cursor:pointer; box-shadow:0 0 16px rgba(255,106,0,.5); transition:transform .2s ease, box-shadow .2s ease; }
+  button:hover { transform:translateY(-2px); box-shadow:0 0 28px rgba(255,106,0,.8); }
+  #count { font-family:monospace; font-size:14px; color:#ff6a00; }
+</style>
+</head>
+<body>
+  <h1>${safe} <span>· REA Studio</span></h1>
+  <p>Page générée en mode démo par REA Studio. Connecte Ollama ou LM Studio dans les paramètres pour des générations réelles.</p>
+  <button id="b">Clique ici</button>
+  <div id="count">0 clic</div>
+<script>
+  let n = 0;
+  document.getElementById('b').addEventListener('click', () => {
+    n++;
+    document.getElementById('count').textContent = n + ' clic' + (n > 1 ? 's' : '');
+  });
+</script>
+</body>
+</html>`
+}
