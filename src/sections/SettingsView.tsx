@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Check, Copy, Cpu, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
+import { Check, CloudDownload, Copy, Cpu, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
 import { testConnection, type EngineInfo, type EngineSettings } from '@/lib/engine'
+import { APP_VERSION, COMMIT_SHA, UPDATE_COMMAND, checkForUpdate, type UpdateInfo } from '@/lib/update'
 
 export default function SettingsView({
   settings,
@@ -12,6 +13,14 @@ export default function SettingsView({
   const [info, setInfo] = useState<EngineInfo | null>(null)
   const [testing, setTesting] = useState(false)
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null)
+  const [update, setUpdate] = useState<UpdateInfo | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+
+  const checkUpdate = async () => {
+    setCheckingUpdate(true)
+    setUpdate(await checkForUpdate())
+    setCheckingUpdate(false)
+  }
 
   const copyCmd = async (cmd: string) => {
     try {
@@ -189,6 +198,70 @@ export default function SettingsView({
                 </div>
               ))}
             </div>
+          </section>
+
+          {/* Mises à jour */}
+          <section className="rounded-2xl border border-[#23232b] bg-[#101014]/80 p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <CloudDownload size={15} className="text-[#ff6a00]" /> Mises à jour
+            </h2>
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#1e1e26] bg-[#0c0c0f] px-3 py-2">
+              <p className="font-mono text-[12px] text-[#c9c7d1]">
+                v{APP_VERSION} <span className="text-[#6b6975]">·</span> <span className="text-[#ff8534]">{COMMIT_SHA}</span>
+              </p>
+              <button
+                onClick={() => void checkUpdate()}
+                disabled={checkingUpdate}
+                className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#ff6a00]/40 bg-[#ff6a00]/10 px-3 py-1.5 text-xs font-medium text-[#ff8534] transition-colors duration-200 hover:bg-[#ff6a00]/20 disabled:opacity-50"
+              >
+                {checkingUpdate ? <RefreshCw size={12} className="animate-spin" /> : <CloudDownload size={12} />}
+                Vérifier
+              </button>
+            </div>
+            {update && (
+              <div
+                className={`mt-3 rounded-xl border px-4 py-3 text-sm ${
+                  !update.ok
+                    ? 'border-red-500/40 bg-red-500/10 text-red-300'
+                    : update.upToDate
+                      ? 'border-[#4ade80]/40 bg-[#4ade80]/10 text-[#86efac]'
+                      : 'border-[#ff6a00]/50 bg-[#ff6a00]/10 text-[#ffb27a]'
+                }`}
+              >
+                {!update.ok ? (
+                  <p>Vérification impossible : {update.error}</p>
+                ) : update.upToDate ? (
+                  <p className="flex items-center gap-2">
+                    <Check size={14} /> LEXOS CODEX est à jour (commit {update.currentSha}).
+                  </p>
+                ) : (
+                  <div>
+                    <p className="font-semibold text-white">
+                      Mise à jour disponible : <span className="text-[#ff6a00]">{update.remoteSha}</span>
+                      {update.remoteDate && (
+                        <span className="ml-2 text-xs font-normal text-[#9c9aa6]">
+                          {new Date(update.remoteDate).toLocaleString('fr-FR')}
+                        </span>
+                      )}
+                    </p>
+                    {update.remoteMessage && (
+                      <p className="mt-1 text-xs text-[#c9c7d1]">{update.remoteMessage}</p>
+                    )}
+                    <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#ff6a00]/30 bg-black/30 px-3 py-2">
+                      <p className="truncate font-mono text-[11px] text-[#5eead4]">{UPDATE_COMMAND}</p>
+                      <button
+                        onClick={() => copyCmd(UPDATE_COMMAND)}
+                        title="Copier la commande de mise à jour"
+                        className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9c9aa6] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                      >
+                        {copiedCmd === UPDATE_COMMAND ? <Check size={12} className="text-[#4ade80]" /> : <Copy size={12} />}
+                        {copiedCmd === UPDATE_COMMAND ? 'Copié' : 'Copier'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         </div>
       </div>

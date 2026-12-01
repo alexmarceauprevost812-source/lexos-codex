@@ -6,6 +6,7 @@ import FilesView from '@/sections/FilesView'
 import SettingsView from '@/sections/SettingsView'
 import { loadSettings, saveSettings, testConnection, type EngineSettings } from '@/lib/engine'
 import { addFile, loadFiles, persistFiles, type FileRecord } from '@/lib/files'
+import { APP_VERSION, COMMIT_SHA } from '@/lib/update'
 
 type View = 'chat' | 'studio' | 'files' | 'settings'
 
@@ -150,6 +151,9 @@ export default function App() {
           </p>
           <p className="mt-0.5 text-[9px] uppercase tracking-wider text-[#3f3e49]">
             Développement · Cybersécurité · IA
+          </p>
+          <p className="mt-1 font-mono text-[9px] text-[#3f3e49]">
+            v{APP_VERSION} · {COMMIT_SHA}
           </p>
         </div>
       </aside>

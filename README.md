@@ -21,6 +21,9 @@ votre machine — l'application parle directement à un moteur local compatible 
   test de connexion intégré avec liste des modèles.
 - **Mode démo** — si aucun moteur n'est détecté, l'interface reste entièrement navigable avec des
   réponses simulées (bien signalé dans l'UI).
+- **Mises à jour** — bouton « Vérifier » dans Paramètres : compare le commit compilé au
+  dernier commit GitHub ; si une mise à jour existe, affiche la nouveauté et la commande
+  à coller (`git pull; .\install.bat`). Version et commit affichés dans la barre latérale.
 - **Coloration néon** — les blocs de code (chat, studio, fichiers) sont colorés avec une
   palette néon : mots-clés orange, chaînes turquoise, nombres rose, fonctions dorées.
 
