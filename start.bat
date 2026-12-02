@@ -7,14 +7,12 @@ echo   LEXOS CODEX - Demarrage
 echo   ---------------------
 echo.
 
-if not exist dist\index.html (
-  echo Compilation necessaire...
-  call npm.cmd run build
-  if errorlevel 1 (
-    echo [ERREUR] La compilation a echoue.
-    pause
-    exit /b 1
-  )
+echo Compilation de l'application...
+call npm.cmd run build
+if errorlevel 1 (
+  echo [ERREUR] La compilation a echoue.
+  pause
+  exit /b 1
 )
 
 echo Serveur en arriere-plan sur http://localhost:4173
