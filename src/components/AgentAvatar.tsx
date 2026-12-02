@@ -25,9 +25,14 @@ export default function AgentAvatar({
             <stop offset="45%" stopColor="#ff8c2b" />
             <stop offset="100%" stopColor="#d84e00" />
           </radialGradient>
-          <radialGradient id="aa-eye" cx="40%" cy="35%" r="80%">
-            <stop offset="0%" stopColor="#3d3d46" />
-            <stop offset="100%" stopColor="#0b0b0e" />
+          <radialGradient id="aa-eye" cx="42%" cy="36%" r="80%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="55%" stopColor="#f4f2ff" />
+            <stop offset="100%" stopColor="#c9c6dd" />
+          </radialGradient>
+          <radialGradient id="aa-pupil" cx="40%" cy="35%" r="80%">
+            <stop offset="0%" stopColor="#5c3413" />
+            <stop offset="100%" stopColor="#1a0d03" />
           </radialGradient>
         </defs>
 
@@ -42,10 +47,17 @@ export default function AgentAvatar({
         {/* yeux : regard qui circule + clignement */}
         <g className="aa-eyes">
           <g className="aa-look">
-            <ellipse cx="24" cy="33" rx="4.6" ry="6" fill="url(#aa-eye)" />
-            <ellipse cx="40" cy="33" rx="4.6" ry="6" fill="url(#aa-eye)" />
-            <circle cx="25.6" cy="30.6" r="1.5" fill="#ffffff" opacity="0.9" />
-            <circle cx="41.6" cy="30.6" r="1.5" fill="#ffffff" opacity="0.9" />
+            {/* yeux blancs IA avec halo */}
+            <ellipse cx="24" cy="33" rx="5" ry="6.4" fill="url(#aa-eye)" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="0.6" />
+            <ellipse cx="40" cy="33" rx="5" ry="6.4" fill="url(#aa-eye)" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="0.6" />
+            {/* pupilles */}
+            <ellipse cx="24" cy="33.6" rx="2.1" ry="3" fill="url(#aa-pupil)" />
+            <ellipse cx="40" cy="33.6" rx="2.1" ry="3" fill="url(#aa-pupil)" />
+            {/* reflets lumineux */}
+            <circle cx="25.4" cy="30.8" r="1.3" fill="#ffffff" opacity="0.95" />
+            <circle cx="41.4" cy="30.8" r="1.3" fill="#ffffff" opacity="0.95" />
+            <circle cx="22.6" cy="35.4" r="0.6" fill="#ffffff" opacity="0.7" />
+            <circle cx="38.6" cy="35.4" r="0.6" fill="#ffffff" opacity="0.7" />
           </g>
         </g>
       </svg>
