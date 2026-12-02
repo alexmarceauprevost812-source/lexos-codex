@@ -46,9 +46,53 @@ export interface GithubResult {
   content: string
 }
 
+/**
+ * Nettoie un token collé : enlève espaces, retours de ligne, guillemets et
+ * préfixes « Bearer » / « token ». Un seul espace ou « \n » en trop suffit
+ * à faire refuser le token par GitHub (HTTP 401).
+ */
+export function cleanToken(token?: string): string {
+  return (token ?? '')
+    .replace(/^\s*(bearer|token)\s+/i, '')
+    .replace(/["'`\s]/g, '')
+}
+
+/**
+ * Accepte « owner/repo », une URL github.com, une URL .git ou git@github.com:…
+ * et renvoie { owner, name } — ou null si le format est invalide.
+ */
+export function normalizeRepo(repo: string): { owner: string; name: string } | null {
+  const s = repo
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/^git@github\.com:/i, '')
+    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '')
+  const parts = s.split('/')
+  if (parts.length < 2 || !parts[0] || !parts[1]) return null
+  return { owner: parts[0], name: parts[1] }
+}
+
+/** Chemin de fichier → segment d'URL (les « / » des sous-dossiers sont gardés). */
+export function encodeRepoPath(path: string): string {
+  return path
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^(\.\/|\/)+/, '')
+    .split('/')
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join('/')
+}
+
 function ghHeaders(token?: string): Record<string, string> {
-  const h: Record<string, string> = { Accept: 'application/vnd.github+json' }
-  if (token) h['Authorization'] = `Bearer ${token}`
+  const h: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+  }
+  const t = cleanToken(token)
+  if (t) h['Authorization'] = `Bearer ${t}`
   return h
 }
 
@@ -120,48 +164,71 @@ export async function pushToGithub(
   token: string,
   message = 'Mise à jour depuis LEXOS CODEX'
 ): Promise<string> {
-  const clean = repo.trim().replace(/\s+/g, '')
-  const [owner, name] = clean.split('/')
-  if (!owner || !name || /[/\s]/.test(name)) {
+  const parsed = normalizeRepo(repo)
+  if (!parsed) {
     throw new Error(`Dépôt invalide « ${repo} » — format attendu : owner/repo (ex : alexmarceauprevost812-source/lexos-codex)`)
   }
-  const api = `https://api.github.com/repos/${owner}/${name}/contents/${encodeURIComponent(path)}`
+  const { owner, name } = parsed
+  if (!cleanToken(token)) throw new Error('Token GitHub manquant — renseigne-le dans Paramètres.')
+  const filePath = encodeRepoPath(path)
+  if (!filePath) throw new Error('Nom de fichier vide — renomme le fichier avant de l\'envoyer.')
+  const api = `https://api.github.com/repos/${owner}/${name}/contents/${filePath}`
 
-  let sha: string | undefined
-  const existing = await fetch(api, { headers: ghHeaders(token) })
-  if (existing.ok) {
-    const data = (await existing.json()) as { sha?: string }
-    sha = data.sha
-  } else if (existing.status !== 404) {
+  const getSha = async (): Promise<string | undefined> => {
+    const existing = await fetch(api, { headers: ghHeaders(token), cache: 'no-store' })
+    if (existing.ok) {
+      const data = (await existing.json()) as { sha?: string } | unknown[]
+      if (Array.isArray(data)) throw new Error(`« ${path} » est un dossier dans le dépôt — choisis un autre nom de fichier`)
+      return data.sha
+    }
+    if (existing.status === 404) return undefined
     const body = await existing.json().catch(() => null)
+    if (existing.status === 401) {
+      throw new Error('Token refusé par GitHub (HTTP 401 : token invalide ou expiré) — génère un nouveau token et colle-le dans Paramètres')
+    }
     throw new Error(`GitHub a répondu HTTP ${existing.status}${body?.message ? ` : ${body.message}` : ''}`)
   }
 
-  const res = await fetch(api, {
-    method: 'PUT',
-    headers: { ...ghHeaders(token), 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message,
-      content: btoa(unescape(encodeURIComponent(content))),
-      ...(sha ? { sha } : {}),
-    }),
-  })
+  const put = async (sha?: string) =>
+    fetch(api, {
+      method: 'PUT',
+      headers: { ...ghHeaders(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        content: btoa(unescape(encodeURIComponent(content))),
+        ...(sha ? { sha } : {}),
+      }),
+    })
+
+  let res = await put(await getSha())
+  // 409 / 422 « sha » : le fichier a changé entre-temps → on relit le sha et on réessaie une fois
+  if (res.status === 409 || res.status === 422) {
+    const body = await res.clone().json().catch(() => null)
+    if (res.status === 409 || /sha/i.test(body?.message ?? '')) res = await put(await getSha())
+  }
+
   if (!res.ok) {
     const body = await res.json().catch(() => null)
     const msg = body?.message ?? ''
     if (res.status === 404) {
-      throw new Error(`Dépôt « ${owner}/${name} » introuvable — vérifie le nom dans Paramètres → GitHub`)
+      throw new Error(
+        `GitHub répond 404 pour « ${owner}/${name} » : soit le nom du dépôt est faux, soit ton token n'a pas le droit d'écrire dedans. ` +
+          'Token classique (ghp_…) : coche la case « repo ». Token fine-grained (github_pat_…) : ajoute ce dépôt dans « Repository access » et mets « Contents » sur « Read and write ».'
+      )
     }
-    if (res.status === 401 || res.status === 403) {
-      const hint = /not accessible|personal access token/i.test(msg)
-        ? ' — ton token peut lire mais pas écrire : sur github.com → Settings → Developer settings → Fine-grained tokens, passe « Contents » sur « Read and write » (ou utilise gh auth token)'
-        : ' — régénère le token dans Paramètres'
-      throw new Error(`Token refusé par GitHub (HTTP ${res.status})${msg ? ` : ${msg}` : ''}${hint}`)
+    if (res.status === 401) {
+      throw new Error('Token refusé par GitHub (HTTP 401 : token invalide ou expiré) — génère un nouveau token et colle-le dans Paramètres')
+    }
+    if (res.status === 403) {
+      const hint = /not accessible|personal access token|permission/i.test(msg)
+        ? ' — ton token peut lire mais pas écrire : sur github.com → Settings → Developer settings → Fine-grained tokens, passe « Contents » sur « Read and write »'
+        : ' — vérifie les permissions du token (case « repo » pour un token classique)'
+      throw new Error(`Accès refusé par GitHub (HTTP 403)${msg ? ` : ${msg}` : ''}${hint}`)
     }
     throw new Error(`Envoi échoué (HTTP ${res.status})${msg ? ` : ${msg}` : ''}`)
   }
   const data = (await res.json()) as { content?: { html_url?: string } }
-  return data.content?.html_url ?? `https://github.com/${owner}/${name}/blob/main/${path}`
+  return data.content?.html_url ?? `https://github.com/${owner}/${name}/blob/HEAD/${filePath}`
 }
 
 /** Liste les dépôts du compte (pour le sélecteur dans Paramètres). */
