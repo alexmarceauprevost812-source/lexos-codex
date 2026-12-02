@@ -118,7 +118,9 @@ export default function ChatView({
   // ─── Capture automatique des fichiers écrits dans le chat ────────────────
   // Quand LEXOS termine une réponse, chaque bloc de code devient un fichier
   // dans la colonne de droite. Les blocs nommés (```tsx src/App.tsx ou
-  // commentaire « fichier: nom ») se mettent à jour au lieu de se dupliquer.
+  // commentaire « fichier: nom ») se mettent à jour au lieu de se dupliquer,
+  // et un bloc dont le contenu existe déjà n'est jamais recréé (même en
+  // rouvrant le chat, l'historique ne produit pas de doublons).
 
   const filesRef = useRef(files)
   filesRef.current = files
@@ -132,6 +134,8 @@ export default function ChatView({
         const key = `${m.id}:${i}`
         if (processedBlocks.current.has(key)) return
         processedBlocks.current.add(key)
+        // déduplication par contenu : un code identique existe déjà → on saute
+        if (filesRef.current.some((f) => f.content === b.code)) return
         onSaveFile({
           name: b.name ?? nextFileName(filesRef.current, extFromLang(b.lang)),
           lang: b.lang,

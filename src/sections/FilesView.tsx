@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FileCode2, FolderOpen, Github, Loader2 } from 'lucide-react'
+import { Eraser, FileCode2, FolderOpen, Github, Loader2 } from 'lucide-react'
 import FileViewer from '@/components/FileViewer'
 import type { FileRecord } from '@/lib/files'
 import { pushAllToGithub } from '@/lib/web'
@@ -44,6 +44,23 @@ export default function FilesView({
     requestAnimationFrame(() => requestAnimationFrame(() => setPanelOpen(true)))
   }
 
+  // ─── Doublons : détecter et nettoyer (même contenu = doublon) ────────────
+  const hasDuplicates =
+    files.length > 0 &&
+    new Set(files.map((f) => f.content)).size < files.length
+
+  const cleanDuplicates = () => {
+    const seen = new Set<string>()
+    const keep = new Set<string>()
+    // garder le fichier le plus ancien de chaque contenu
+    for (const f of [...files].sort((a, b) => a.createdAt - b.createdAt)) {
+      if (seen.has(f.content)) continue
+      seen.add(f.content)
+      keep.add(f.id)
+    }
+    files.filter((f) => !keep.has(f.id)).forEach((f) => onDelete(f.id))
+  }
+
   const close = () => {
     setPanelOpen(false)
     window.setTimeout(() => setOpenFile(null), 280)
@@ -60,25 +77,37 @@ export default function FilesView({
           </span>
         </div>
         {files.length > 0 && (
-          <button
-            onClick={() => void pushAll()}
-            disabled={!githubToken || !githubRepo || pushState.kind === 'running'}
-            title={
-              !githubToken || !githubRepo
-                ? 'Renseigne le token et le dépôt dans Paramètres'
-                : `Pousser tous les fichiers sur ${githubRepo}`
-            }
-            className="neon-btn flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-          >
-            {pushState.kind === 'running' ? (
-              <Loader2 size={13} className="animate-spin" />
-            ) : (
-              <Github size={13} />
+          <div className="flex items-center gap-2">
+            {hasDuplicates && (
+              <button
+                onClick={cleanDuplicates}
+                title="Supprimer les fichiers dont le contenu est identique à un autre"
+                className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#2a2a33] bg-[#16161c] px-3 py-1.5 text-[11px] font-medium text-[#9c9aa6] transition-colors duration-200 hover:border-[#ff6a00]/40 hover:text-[#ff8534]"
+              >
+                <Eraser size={13} />
+                Nettoyer les doublons
+              </button>
             )}
-            {pushState.kind === 'running'
-              ? `${pushState.done}/${pushState.total}…`
-              : 'Tout pousser sur GitHub'}
-          </button>
+            <button
+              onClick={() => void pushAll()}
+              disabled={!githubToken || !githubRepo || pushState.kind === 'running'}
+              title={
+                !githubToken || !githubRepo
+                  ? 'Renseigne le token et le dépôt dans Paramètres'
+                  : `Pousser tous les fichiers sur ${githubRepo}`
+              }
+              className="neon-btn flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+            >
+              {pushState.kind === 'running' ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Github size={13} />
+              )}
+              {pushState.kind === 'running'
+                ? `${pushState.done}/${pushState.total}…`
+                : 'Tout pousser sur GitHub'}
+            </button>
+          </div>
         )}
       </header>
 
