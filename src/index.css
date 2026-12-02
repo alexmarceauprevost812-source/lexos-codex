@@ -139,14 +139,24 @@
 
 /* ─── Agent LEXOS (avatar animé) ─── */
 .aa-breathe {
-  animation: aa-breathe 3.6s ease-in-out infinite;
+  animation: aa-breathe 4.2s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
 @keyframes aa-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.055); }
+  0%, 100% { transform: scale(0.93); }
+  50% { transform: scale(1.065); }
+}
+
+/* halo qui respire en même temps que le corps */
+.aa-root > svg {
+  animation: aa-softglow 4.2s ease-in-out infinite;
+}
+
+@keyframes aa-softglow {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(255, 106, 0, 0.35)); }
+  50% { filter: drop-shadow(0 0 14px rgba(255, 140, 40, 0.85)); }
 }
 
 .aa-eyes {
@@ -184,7 +194,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aa-breathe, .aa-eyes, .aa-look, .aa-thinking svg { animation: none; }
+  .aa-breathe, .aa-eyes, .aa-look, .aa-root > svg, .aa-thinking svg { animation: none; }
 }
 
 /* ─── Curseur d'écriture fluide ─── */
