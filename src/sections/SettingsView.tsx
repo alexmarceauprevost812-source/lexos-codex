@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, CloudDownload, Copy, Cpu, Globe, HardDrive, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
 import { formatSize, testConnection, type EngineInfo, type EngineSettings, type LocalModel } from '@/lib/engine'
-import { listGithubRepos } from '@/lib/web'
+import { cleanToken, listGithubRepos, normalizeRepo } from '@/lib/web'
 import { APP_VERSION, COMMIT_SHA, UPDATE_COMMAND, checkForUpdate, type UpdateInfo } from '@/lib/update'
 
 export default function SettingsView({
@@ -41,19 +41,19 @@ export default function SettingsView({
   const [ghCheck, setGhCheck] = useState<
     | { kind: 'idle' }
     | { kind: 'running' }
-    | { kind: 'ok'; login: string; repoOk: boolean; repoName?: string }
+    | { kind: 'ok'; login: string; repoOk: boolean; canWrite: boolean | 'unknown'; repoName?: string }
     | { kind: 'error'; msg: string }
   >({ kind: 'idle' })
 
   const validateGithub = async () => {
-    if (!settings.githubToken.trim()) {
+    if (!cleanToken(settings.githubToken)) {
       setGhCheck({ kind: 'error', msg: 'Token vide — colle ton token github.com/settings/tokens' })
       return
     }
     setGhCheck({ kind: 'running' })
     try {
       const headers = {
-        Authorization: `Bearer ${settings.githubToken.trim()}`,
+        Authorization: `Bearer ${cleanToken(settings.githubToken)}`,
         Accept: 'application/vnd.github+json',
       }
       const me = await fetch('https://api.github.com/user', { headers })
@@ -62,17 +62,33 @@ export default function SettingsView({
         throw new Error((body && body.message) || `GitHub a répondu HTTP ${me.status}`)
       }
       const { login } = (await me.json()) as { login: string }
+      // Token classique : GitHub renvoie ses permissions (scopes) dans cet en-tête.
+      // Absent pour un token fine-grained.
+      const scopesHeader = me.headers.get('x-oauth-scopes')
+      const scopes = scopesHeader === null ? null : scopesHeader.split(',').map((x) => x.trim()).filter(Boolean)
       let repoOk = false
+      let canWrite: boolean | 'unknown' = false
       let repoName: string | undefined
-      if (settings.githubRepo.trim()) {
-        const r = await fetch(`https://api.github.com/repos/${settings.githubRepo.trim().replace(/\s+/g, '')}`, { headers })
+      const target = normalizeRepo(settings.githubRepo)
+      if (target) {
+        const r = await fetch(`https://api.github.com/repos/${target.owner}/${target.name}`, { headers, cache: 'no-store' })
         if (r.ok) {
           repoOk = true
-          const data = (await r.json()) as { full_name?: string }
+          const data = (await r.json()) as { full_name?: string; permissions?: { push?: boolean } }
           repoName = data.full_name
+          const isPrivate = (data as { private?: boolean }).private !== false
+          if (!data.permissions?.push) {
+            canWrite = false
+          } else if (scopes === null) {
+            // Token fine-grained : GitHub n'indique pas si « Contents » est en écriture
+            // sans tenter d'écrire → on ne peut pas le confirmer ici.
+            canWrite = 'unknown'
+          } else {
+            canWrite = scopes.includes('repo') || (!isPrivate && scopes.includes('public_repo'))
+          }
         }
       }
-      setGhCheck({ kind: 'ok', login, repoOk, repoName })
+      setGhCheck({ kind: 'ok', login, repoOk, canWrite, repoName })
     } catch (e) {
       setGhCheck({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
     }
@@ -83,10 +99,10 @@ export default function SettingsView({
   const [loadingRepos, setLoadingRepos] = useState(false)
 
   const loadRepos = async () => {
-    if (!settings.githubToken.trim() || loadingRepos) return
+    if (!cleanToken(settings.githubToken) || loadingRepos) return
     setLoadingRepos(true)
     try {
-      setRepos(await listGithubRepos(settings.githubToken.trim()))
+      setRepos(await listGithubRepos(settings.githubToken))
     } catch (e) {
       setGhCheck({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
     }
@@ -359,7 +375,7 @@ export default function SettingsView({
             <div className="mt-2 flex items-center gap-2">
               <button
                 onClick={() => void loadRepos()}
-                disabled={!settings.githubToken.trim() || loadingRepos}
+                disabled={!cleanToken(settings.githubToken) || loadingRepos}
                 className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#2a2a33] bg-[#16161c] px-3 py-1.5 text-[11px] font-medium text-[#9c9aa6] transition-colors duration-200 hover:border-[#ff6a00]/40 hover:text-[#ff8534] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {loadingRepos ? <RefreshCw size={12} className="animate-spin" /> : <GithubIcon />}
@@ -394,7 +410,17 @@ export default function SettingsView({
               {ghCheck.kind === 'ok' && (
                 <p className="text-[11px] font-medium text-[#4ade80]">
                   ✓ Connecté en tant que {ghCheck.login}
-                  {ghCheck.repoOk && ` — dépôt ${ghCheck.repoName} accessible`}
+                  {ghCheck.repoOk && ghCheck.canWrite === true && ` — dépôt ${ghCheck.repoName} accessible en écriture`}
+                  {ghCheck.repoOk && ghCheck.canWrite === 'unknown' && (
+                    <span className="text-[#fbbf24]">
+                      {` — dépôt ${ghCheck.repoName} visible. Token fine-grained : l'écriture ne peut pas être vérifiée d'avance — assure-toi que « Contents » est sur « Read and write »`}
+                    </span>
+                  )}
+                  {ghCheck.repoOk && ghCheck.canWrite === false && (
+                    <span className="text-[#fbbf24]">
+                      {` — ⚠ ${ghCheck.repoName} visible mais PAS en écriture : le token doit avoir « repo » (classique) ou « Contents : Read and write » (fine-grained)`}
+                    </span>
+                  )}
                   {settings.githubRepo.trim() && !ghCheck.repoOk && ' — ⚠ dépôt introuvable ou inaccessible'}
                 </p>
               )}
