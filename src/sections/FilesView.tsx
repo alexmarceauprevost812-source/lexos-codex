@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { FileCode2, FolderOpen } from 'lucide-react'
+import { FileCode2, FolderOpen, Github, Loader2 } from 'lucide-react'
 import FileViewer from '@/components/FileViewer'
 import type { FileRecord } from '@/lib/files'
+import { pushAllToGithub } from '@/lib/web'
 
 // ─── Vue Fichiers ────────────────────────────────────────────────────────────
 // Les fichiers produits par le chat / le studio s'accumulent ici.
@@ -20,6 +21,22 @@ export default function FilesView({
 }) {
   const [openFile, setOpenFile] = useState<FileRecord | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
+
+  // ─── Push global vers GitHub ─────────────────────────────────────────────
+  const [pushState, setPushState] = useState<
+    | { kind: 'idle' }
+    | { kind: 'running'; done: number; total: number; current: string }
+    | { kind: 'done'; pushed: number; failed: { name: string; error: string }[] }
+  >({ kind: 'idle' })
+
+  const pushAll = async () => {
+    if (!githubToken || !githubRepo || files.length === 0 || pushState.kind === 'running') return
+    setPushState({ kind: 'running', done: 0, total: files.length, current: files[0].name })
+    const result = await pushAllToGithub(githubRepo, files, githubToken, (done, total, current) =>
+      setPushState({ kind: 'running', done, total, current })
+    )
+    setPushState({ kind: 'done', pushed: result.pushed.length, failed: result.failed })
+  }
 
   const open = (f: FileRecord) => {
     setOpenFile(f)
@@ -42,7 +59,63 @@ export default function FilesView({
             {files.length} fichier{files.length > 1 ? 's' : ''}
           </span>
         </div>
+        {files.length > 0 && (
+          <button
+            onClick={() => void pushAll()}
+            disabled={!githubToken || !githubRepo || pushState.kind === 'running'}
+            title={
+              !githubToken || !githubRepo
+                ? 'Renseigne le token et le dépôt dans Paramètres'
+                : `Pousser tous les fichiers sur ${githubRepo}`
+            }
+            className="neon-btn flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+          >
+            {pushState.kind === 'running' ? (
+              <Loader2 size={13} className="animate-spin" />
+            ) : (
+              <Github size={13} />
+            )}
+            {pushState.kind === 'running'
+              ? `${pushState.done}/${pushState.total}…`
+              : 'Tout pousser sur GitHub'}
+          </button>
+        )}
       </header>
+
+      {/* Barre de progression / résultat du push global */}
+      {pushState.kind === 'running' && (
+        <div className="border-b border-[#1c1c24] bg-[#101014] px-6 py-2">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1c1c24]">
+            <div
+              className="h-full rounded-full bg-[#ff6a00] shadow-[0_0_10px_rgba(255,106,0,.7)] transition-all duration-300"
+              style={{ width: `${(pushState.done / pushState.total) * 100}%` }}
+            />
+          </div>
+          <p className="mt-1 truncate font-mono text-[10px] text-[#9c9aa6]">
+            Envoi de {pushState.current}… ({pushState.done}/{pushState.total})
+          </p>
+        </div>
+      )}
+      {pushState.kind === 'done' && (
+        <button
+          onClick={() => setPushState({ kind: 'idle' })}
+          title="Fermer"
+          className={`border-b px-6 py-2 text-left text-[11px] transition-colors duration-150 ${
+            pushState.failed.length === 0
+              ? 'cursor-pointer border-[#1c1c24] bg-[#4ade80]/5 text-[#4ade80] hover:bg-[#4ade80]/10'
+              : 'cursor-pointer border-[#1c1c24] bg-red-500/5 text-red-300 hover:bg-red-500/10'
+          }`}
+        >
+          {pushState.failed.length === 0 ? (
+            <>✓ {pushState.pushed} fichier{pushState.pushed > 1 ? 's' : ''} envoyé{pushState.pushed > 1 ? 's' : ''} sur github.com/{githubRepo}</>
+          ) : (
+            <>
+              ⚠ {pushState.pushed} envoyé{pushState.pushed > 1 ? 's' : ''}, {pushState.failed.length} en échec :
+              {' '}{pushState.failed.map((f) => `${f.name} (${f.error})`).join(' · ')}
+            </>
+          )}
+        </button>
+      )}
 
       <div className="panel-grid flex-1 overflow-y-auto px-6 py-6">
         {files.length === 0 ? (
@@ -50,8 +123,7 @@ export default function FilesView({
             <FileCode2 size={32} className="text-[#3a3a45]" />
             <p className="text-sm font-medium text-[#c9c7d1]">Aucun fichier pour l'instant</p>
             <p className="max-w-sm text-xs leading-relaxed text-[#6b6975]">
-              Le code généré dans le Chat (bouton « Fichier » sur un bloc de code) ou dans le
-              Studio (bouton « Enregistrer ») apparaît ici.
+              Le code généré dans le Chat ou dans le Studio apparaît ici automatiquement.
             </p>
           </div>
         ) : (

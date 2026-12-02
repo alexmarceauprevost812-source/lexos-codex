@@ -146,3 +146,29 @@ export async function pushToGithub(
   const data = (await res.json()) as { content?: { html_url?: string } }
   return data.content?.html_url ?? `https://github.com/${repo}/blob/main/${path}`
 }
+
+export interface PushAllResult {
+  pushed: string[]
+  failed: { name: string; error: string }[]
+}
+
+/** Envoie tous les fichiers donnés dans un dépôt GitHub, un par un. */
+export async function pushAllToGithub(
+  repo: string,
+  files: { name: string; content: string }[],
+  token: string,
+  onProgress?: (done: number, total: number, name: string) => void
+): Promise<PushAllResult> {
+  const result: PushAllResult = { pushed: [], failed: [] }
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i]
+    onProgress?.(i + 1, files.length, f.name)
+    try {
+      await pushToGithub(repo, f.name, f.content, token)
+      result.pushed.push(f.name)
+    } catch (e) {
+      result.failed.push({ name: f.name, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  return result
+}
