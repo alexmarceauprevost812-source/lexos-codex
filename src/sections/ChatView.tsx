@@ -493,42 +493,44 @@ export default function ChatView({
             </div>
           )}
 
-          <div className="relative flex items-end gap-3 rounded-2xl border border-[#2a2a33] bg-[#101014] p-2 shadow-[0_0_0_1px_rgba(255,106,0,0)] transition-shadow duration-300 focus-within:border-[#ff6a00]/60 focus-within:shadow-[0_0_24px_rgba(255,106,0,.15)]">
-            {/* Outils de pièces jointes */}
-            <div className="flex flex-col gap-1 pb-1 pl-1">
+          <div className="relative rounded-2xl border border-[#2a2a33] bg-[#101014] p-2 shadow-[0_0_0_1px_rgba(255,106,0,0)] transition-shadow duration-300 focus-within:border-[#ff6a00]/60 focus-within:shadow-[0_0_24px_rgba(255,106,0,.15)]">
+            {/* ─── Barre d'outils horizontale ─── */}
+            <div className="mb-1.5 flex items-center gap-1 border-b border-[#1c1c24] px-1 pb-1.5">
               <button
                 onClick={() => imgRef.current?.click()}
                 title="Ajouter une image"
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
               >
-                <ImagePlus size={14} />
+                <ImagePlus size={13} /> Image
               </button>
               <button
                 onClick={() => fileRef.current?.click()}
                 title="Joindre un fichier texte"
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
               >
-                <Paperclip size={14} />
+                <Paperclip size={13} /> Fichier
               </button>
               <button
                 onClick={() => setTool(tool === 'web' ? null : 'web')}
                 title="Recherche / page web"
-                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors duration-200 ${
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'web' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
-                <Globe size={14} />
+                <Globe size={13} /> Web
               </button>
               <button
                 onClick={() => setTool(tool === 'github' ? null : 'github')}
                 title="Importer du code GitHub"
-                className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors duration-200 ${
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'github' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
-                <GithubIcon />
+                <GithubIcon /> GitHub
               </button>
             </div>
+
+            <div className="flex items-end gap-3">
             <textarea
               ref={taRef}
               value={input}
@@ -556,6 +558,7 @@ export default function ChatView({
                 <SendHorizonal size={16} />
               </button>
             )}
+            </div>
           </div>
           <input
             ref={imgRef}
