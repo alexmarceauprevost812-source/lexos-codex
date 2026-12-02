@@ -120,9 +120,12 @@ export async function pushToGithub(
   token: string,
   message = 'Mise à jour depuis LEXOS CODEX'
 ): Promise<string> {
-  const [owner, name] = repo.split('/')
-  if (!owner || !name) throw new Error('Dépôt invalide (attendu : owner/repo)')
-  const api = `https://api.github.com/repos/${owner}/${name}/contents/${path}`
+  const clean = repo.trim().replace(/\s+/g, '')
+  const [owner, name] = clean.split('/')
+  if (!owner || !name || /[/\s]/.test(name)) {
+    throw new Error(`Dépôt invalide « ${repo} » — format attendu : owner/repo (ex : alexmarceauprevost812-source/lexos-codex)`)
+  }
+  const api = `https://api.github.com/repos/${owner}/${name}/contents/${encodeURIComponent(path)}`
 
   let sha: string | undefined
   const existing = await fetch(api, { headers: ghHeaders(token) })
@@ -130,7 +133,8 @@ export async function pushToGithub(
     const data = (await existing.json()) as { sha?: string }
     sha = data.sha
   } else if (existing.status !== 404) {
-    throw new Error(`GitHub a répondu HTTP ${existing.status}`)
+    const body = await existing.json().catch(() => null)
+    throw new Error(`GitHub a répondu HTTP ${existing.status}${body?.message ? ` : ${body.message}` : ''}`)
   }
 
   const res = await fetch(api, {
@@ -142,9 +146,29 @@ export async function pushToGithub(
       ...(sha ? { sha } : {}),
     }),
   })
-  if (!res.ok) throw new Error(`Envoi échoué (HTTP ${res.status})`)
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    const msg = body?.message ?? ''
+    if (res.status === 404) {
+      throw new Error(`Dépôt « ${owner}/${name} » introuvable — vérifie le nom dans Paramètres → GitHub`)
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`Token refusé par GitHub (HTTP ${res.status})${msg ? ` : ${msg}` : ''} — régénère-le dans Paramètres`)
+    }
+    throw new Error(`Envoi échoué (HTTP ${res.status})${msg ? ` : ${msg}` : ''}`)
+  }
   const data = (await res.json()) as { content?: { html_url?: string } }
-  return data.content?.html_url ?? `https://github.com/${repo}/blob/main/${path}`
+  return data.content?.html_url ?? `https://github.com/${owner}/${name}/blob/main/${path}`
+}
+
+/** Liste les dépôts du compte (pour le sélecteur dans Paramètres). */
+export async function listGithubRepos(token: string): Promise<string[]> {
+  const res = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated', {
+    headers: ghHeaders(token),
+  })
+  if (!res.ok) throw new Error(`GitHub a répondu HTTP ${res.status}`)
+  const data = (await res.json()) as { full_name?: string }[]
+  return data.map((r) => r.full_name).filter((n): n is string => !!n)
 }
 
 export interface PushAllResult {

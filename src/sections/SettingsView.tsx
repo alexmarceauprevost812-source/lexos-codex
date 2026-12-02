@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, CloudDownload, Copy, Cpu, Globe, HardDrive, PlugZap, RefreshCw, Settings2 } from 'lucide-react'
 import { formatSize, testConnection, type EngineInfo, type EngineSettings, type LocalModel } from '@/lib/engine'
+import { listGithubRepos } from '@/lib/web'
 import { APP_VERSION, COMMIT_SHA, UPDATE_COMMAND, checkForUpdate, type UpdateInfo } from '@/lib/update'
 
 export default function SettingsView({
@@ -64,7 +65,7 @@ export default function SettingsView({
       let repoOk = false
       let repoName: string | undefined
       if (settings.githubRepo.trim()) {
-        const r = await fetch(`https://api.github.com/repos/${settings.githubRepo.trim()}`, { headers })
+        const r = await fetch(`https://api.github.com/repos/${settings.githubRepo.trim().replace(/\s+/g, '')}`, { headers })
         if (r.ok) {
           repoOk = true
           const data = (await r.json()) as { full_name?: string }
@@ -75,6 +76,21 @@ export default function SettingsView({
     } catch (e) {
       setGhCheck({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
     }
+  }
+
+  // ─── Sélecteur de dépôts ─────────────────────────────────────────────────
+  const [repos, setRepos] = useState<string[] | null>(null)
+  const [loadingRepos, setLoadingRepos] = useState(false)
+
+  const loadRepos = async () => {
+    if (!settings.githubToken.trim() || loadingRepos) return
+    setLoadingRepos(true)
+    try {
+      setRepos(await listGithubRepos(settings.githubToken.trim()))
+    } catch (e) {
+      setGhCheck({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
+    }
+    setLoadingRepos(false)
   }
 
   const test = async () => {
@@ -340,6 +356,28 @@ export default function SettingsView({
               className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
               placeholder="ex : alexmarceauprevost812-source/lexos-codex"
             />
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                onClick={() => void loadRepos()}
+                disabled={!settings.githubToken.trim() || loadingRepos}
+                className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#2a2a33] bg-[#16161c] px-3 py-1.5 text-[11px] font-medium text-[#9c9aa6] transition-colors duration-200 hover:border-[#ff6a00]/40 hover:text-[#ff8534] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {loadingRepos ? <RefreshCw size={12} className="animate-spin" /> : <GithubIcon />}
+                {loadingRepos ? 'Chargement…' : 'Choisir parmi mes dépôts'}
+              </button>
+              {repos && (
+                <select
+                  value={settings.githubRepo}
+                  onChange={(e) => set({ githubRepo: e.target.value })}
+                  className="min-w-0 flex-1 cursor-pointer rounded-lg border border-[#2a2a33] bg-[#0c0c0f] px-2 py-1.5 font-mono text-[11px] text-white outline-none focus:border-[#ff6a00]/60"
+                >
+                  <option value="">— sélectionner un dépôt —</option>
+                  {repos.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="mt-4 flex items-center gap-3">
               <button
                 onClick={() => void validateGithub()}
