@@ -36,6 +36,47 @@ export default function SettingsView({
 
   const set = (patch: Partial<EngineSettings>) => onChange({ ...settings, ...patch })
 
+  // ─── Validation du token GitHub ──────────────────────────────────────────
+  const [ghCheck, setGhCheck] = useState<
+    | { kind: 'idle' }
+    | { kind: 'running' }
+    | { kind: 'ok'; login: string; repoOk: boolean; repoName?: string }
+    | { kind: 'error'; msg: string }
+  >({ kind: 'idle' })
+
+  const validateGithub = async () => {
+    if (!settings.githubToken.trim()) {
+      setGhCheck({ kind: 'error', msg: 'Token vide — colle ton token github.com/settings/tokens' })
+      return
+    }
+    setGhCheck({ kind: 'running' })
+    try {
+      const headers = {
+        Authorization: `Bearer ${settings.githubToken.trim()}`,
+        Accept: 'application/vnd.github+json',
+      }
+      const me = await fetch('https://api.github.com/user', { headers })
+      if (!me.ok) {
+        const body = await me.json().catch(() => null)
+        throw new Error((body && body.message) || `GitHub a répondu HTTP ${me.status}`)
+      }
+      const { login } = (await me.json()) as { login: string }
+      let repoOk = false
+      let repoName: string | undefined
+      if (settings.githubRepo.trim()) {
+        const r = await fetch(`https://api.github.com/repos/${settings.githubRepo.trim()}`, { headers })
+        if (r.ok) {
+          repoOk = true
+          const data = (await r.json()) as { full_name?: string }
+          repoName = data.full_name
+        }
+      }
+      setGhCheck({ kind: 'ok', login, repoOk, repoName })
+    } catch (e) {
+      setGhCheck({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
   const test = async () => {
     setTesting(true)
     setInfo(await testConnection(settings))
@@ -299,6 +340,30 @@ export default function SettingsView({
               className="mt-1.5 w-full rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none transition-colors duration-200 focus:border-[#ff6a00]/60"
               placeholder="ex : alexmarceauprevost812-source/lexos-codex"
             />
+            <div className="mt-4 flex items-center gap-3">
+              <button
+                onClick={() => void validateGithub()}
+                disabled={ghCheck.kind === 'running'}
+                className="neon-btn flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:cursor-wait disabled:opacity-60"
+              >
+                {ghCheck.kind === 'running' ? (
+                  <RefreshCw size={12} className="animate-spin" />
+                ) : (
+                  <Check size={12} />
+                )}
+                {ghCheck.kind === 'running' ? 'Vérification…' : 'Valider la connexion'}
+              </button>
+              {ghCheck.kind === 'ok' && (
+                <p className="text-[11px] font-medium text-[#4ade80]">
+                  ✓ Connecté en tant que {ghCheck.login}
+                  {ghCheck.repoOk && ` — dépôt ${ghCheck.repoName} accessible`}
+                  {settings.githubRepo.trim() && !ghCheck.repoOk && ' — ⚠ dépôt introuvable ou inaccessible'}
+                </p>
+              )}
+              {ghCheck.kind === 'error' && (
+                <p className="text-[11px] font-medium text-red-300">✗ {ghCheck.msg}</p>
+              )}
+            </div>
           </section>
 
           {/* Aide */}
