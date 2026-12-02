@@ -48,7 +48,8 @@ export interface GithubResult {
 
 function ghHeaders(token?: string): Record<string, string> {
   const h: Record<string, string> = { Accept: 'application/vnd.github+json' }
-  if (token) h['Authorization'] = `Bearer ${token}`
+  const clean = token?.trim()
+  if (clean) h['Authorization'] = `Bearer ${clean}`
   return h
 }
 
