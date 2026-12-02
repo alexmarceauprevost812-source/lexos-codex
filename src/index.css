@@ -137,6 +137,56 @@
 .tk-a { color: #7dd3fc; text-shadow: 0 0 10px rgba(125, 211, 252, 0.3); }
 .tk-p { color: #c4b5fd; text-shadow: 0 0 10px rgba(196, 181, 253, 0.3); }
 
+/* ─── Agent LEXOS (avatar animé) ─── */
+.aa-breathe {
+  animation: aa-breathe 3.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes aa-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.055); }
+}
+
+.aa-eyes {
+  animation: aa-blink 5.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes aa-blink {
+  0%, 90%, 97%, 100% { transform: scaleY(1); }
+  93% { transform: scaleY(0.08); }
+}
+
+.aa-look {
+  animation: aa-look 8s ease-in-out infinite;
+  transform-box: fill-box;
+}
+
+@keyframes aa-look {
+  0%, 18% { transform: translateX(0); }
+  28%, 42% { transform: translateX(2.2px); }
+  52%, 66% { transform: translateX(-2.2px); }
+  78%, 100% { transform: translateX(0); }
+}
+
+/* État « réflexion » : plus vif */
+.aa-thinking .aa-breathe { animation-duration: 1.6s; }
+.aa-thinking .aa-eyes { animation-duration: 2.4s; }
+.aa-thinking .aa-look { animation-duration: 1.8s; }
+.aa-thinking svg { animation: aa-glowpulse 1.6s ease-in-out infinite; }
+
+@keyframes aa-glowpulse {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(255, 106, 0, 0.4)); }
+  50% { filter: drop-shadow(0 0 12px rgba(255, 106, 0, 0.9)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aa-breathe, .aa-eyes, .aa-look, .aa-thinking svg { animation: none; }
+}
+
 /* ─── Curseur d'écriture fluide ─── */
 .tk-caret {
   display: inline-block;

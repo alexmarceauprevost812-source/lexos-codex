@@ -174,6 +174,7 @@ export default function App() {
             models={models}
             onModelChange={changeModel}
             onSaveFile={saveFile}
+            onDeleteFile={(id) => setFiles((p) => p.filter((f) => f.id !== id))}
           />
         )}
         {view === 'studio' && (

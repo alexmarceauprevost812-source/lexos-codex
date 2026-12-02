@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Eraser, Globe, ImagePlus, Paperclip, SendHorizonal, Square, User, X } from 'lucide-react'
+import { Eraser, FileCode2, Globe, ImagePlus, Paperclip, SendHorizonal, Square, User, X } from 'lucide-react'
+import AgentAvatar from '@/components/AgentAvatar'
 import ModelPicker from '@/components/ModelPicker'
+import FileViewer from '@/components/FileViewer'
 import { Markdown } from '@/lib/markdown'
 import {
   demoReply,
@@ -55,6 +57,7 @@ export default function ChatView({
   models,
   onModelChange,
   onSaveFile,
+  onDeleteFile,
 }: {
   settings: EngineSettings
   engineOnline: boolean
@@ -62,6 +65,7 @@ export default function ChatView({
   models: LocalModel[]
   onModelChange: (id: string) => void
   onSaveFile: (f: Omit<FileRecord, 'id' | 'createdAt'>) => void
+  onDeleteFile: (id: string) => void
 }) {
   const [messages, setMessages] = useState<Msg[]>(load)
   const [input, setInput] = useState('')
@@ -76,6 +80,22 @@ export default function ChatView({
   const taRef = useRef<HTMLTextAreaElement>(null)
   const imgRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  // Panneau fichiers à droite
+  const [openFile, setOpenFile] = useState<FileRecord | null>(null)
+  const [panelOpen, setPanelOpen] = useState(false)
+
+  const openFilePanel = (f: FileRecord) => {
+    setOpenFile(f)
+    requestAnimationFrame(() => requestAnimationFrame(() => setPanelOpen(true)))
+  }
+
+  const closeFilePanel = () => {
+    setPanelOpen(false)
+    window.setTimeout(() => setOpenFile(null), 280)
+  }
+
+  const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id
 
   useEffect(() => {
     localStorage.setItem(CHAT_KEY, JSON.stringify(messages))
@@ -249,11 +269,13 @@ export default function ChatView({
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full min-h-0">
+      {/* ─── Colonne conversation ─── */}
+      <div className="flex min-w-0 flex-1 flex-col">
       {/* En-tête */}
       <header className="flex items-center justify-between border-b border-[#1c1c24] px-6 py-3">
         <div className="flex items-center gap-3">
-          <Bot size={18} className="text-[#ff6a00]" />
+          <AgentAvatar size={26} state={busy ? 'thinking' : 'idle'} />
           <h1 className="text-sm font-semibold tracking-wide text-white">Codex Chat</h1>
           <span
             className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
@@ -275,12 +297,12 @@ export default function ChatView({
       </header>
 
       {/* Messages */}
-      <div className="panel-grid flex-1 overflow-y-auto px-6 py-6">
+      <div className="panel-grid min-h-0 flex-1 overflow-y-auto px-6 py-6">
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-6">
             <div className="text-center">
-              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ff6a00]/40 bg-[#ff6a00]/10 shadow-[0_0_30px_rgba(255,106,0,.25)]">
-                <Bot size={26} className="text-[#ff6a00]" />
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#ff6a00]/40 bg-[#ff6a00]/10 shadow-[0_0_30px_rgba(255,106,0,.25)]">
+                <AgentAvatar size={44} state="idle" />
               </div>
               <p className="text-lg font-semibold text-white">LEXOS Codex</p>
               <p className="mt-1 max-w-sm text-sm text-[#9c9aa6]">
@@ -306,7 +328,11 @@ export default function ChatView({
               <div key={m.id} className={`flex gap-3 ${m.role === 'user' ? 'justify-end' : ''}`}>
                 {m.role === 'assistant' && (
                   <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#ff6a00]/40 bg-[#ff6a00]/10">
-                    <Bot size={15} className="text-[#ff6a00]" />
+                    <AgentAvatar
+                      size={24}
+                      state={busy && m.id === lastAssistantId ? 'thinking' : 'idle'}
+                      glow={false}
+                    />
                   </div>
                 )}
                 <div
@@ -528,6 +554,46 @@ export default function ChatView({
           />
         </div>
       </div>
+      </div>{/* fin colonne conversation */}
+
+      {/* ─── Colonne fichiers à droite ─── */}
+      <aside className="flex min-h-0 w-72 shrink-0 flex-col border-l border-[#1c1c24] bg-[#0d0d11]">
+        <div className="flex items-center gap-2 border-b border-[#1c1c24] px-4 py-3">
+          <FileCode2 size={15} className="text-[#ff6a00]" />
+          <p className="text-xs font-semibold tracking-wide text-white">Fichiers</p>
+          <span className="rounded-full bg-[#ff6a00]/15 px-2 py-0.5 font-mono text-[10px] text-[#ff8534]">{files.length}</span>
+        </div>
+        <div className="panel-grid min-h-0 flex-1 overflow-y-auto p-2">
+          {files.length === 0 ? (
+            <p className="px-3 py-6 text-center text-[11px] leading-relaxed text-[#6b6975]">
+              Le code du chat (bouton « Fichier » sur un bloc) et du Studio arrive ici.
+            </p>
+          ) : (
+            files.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => openFilePanel(f)}
+                className="mb-1 flex w-full cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors duration-150 hover:border-[#ff6a00]/30 hover:bg-[#ff6a00]/10"
+              >
+                <FileCode2 size={13} className="shrink-0 text-[#ff8534]" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-[11px] text-[#e8e6ef]">{f.name}</span>
+                  <span className="block text-[9px] uppercase text-[#6b6975]">{f.lang} · {f.content.length} car.</span>
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </aside>
+
+      <FileViewer
+        file={openFile}
+        panelOpen={panelOpen}
+        onClose={closeFilePanel}
+        onDelete={onDeleteFile}
+        githubToken={settings.githubToken}
+        githubRepo={settings.githubRepo}
+      />
     </div>
   )
 }
