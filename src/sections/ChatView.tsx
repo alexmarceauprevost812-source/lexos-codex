@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Eraser, FileCode2, Globe, ImagePlus, Paperclip, SendHorizonal, Square, User, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
+import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
 import FileViewer from '@/components/FileViewer'
 import { Markdown } from '@/lib/markdown'
@@ -599,7 +600,7 @@ export default function ChatView({
               Le code écrit par LEXOS dans le chat apparaît ici automatiquement.
             </p>
           ) : (
-            files.map((f) => (
+            files.map((f, idx) => (
               <button
                 key={f.id}
                 onClick={() => openFilePanel(f)}
@@ -607,7 +608,7 @@ export default function ChatView({
               >
                 <FileCode2 size={13} className="shrink-0 text-[#ff8534]" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[11px] text-[#e8e6ef]">{f.name}</span>
+                  <TypeText text={f.name} speed={22} startDelay={idx * 90} className="block truncate font-mono text-[11px] text-[#e8e6ef]" />
                   <span className="block text-[9px] uppercase text-[#6b6975]">{f.lang} · {f.content.length} car.</span>
                 </span>
               </button>

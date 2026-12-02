@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Download, FolderOpen, MessageSquareCode, MonitorPlay, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
 import ChatView from '@/sections/ChatView'
+import TypeText from '@/components/TypeText'
 import StudioView from '@/sections/StudioView'
 import FilesView from '@/sections/FilesView'
 import SettingsView from '@/sections/SettingsView'
@@ -121,14 +122,12 @@ export default function App() {
         </div>
 
         <nav className={`flex-1 space-y-1 p-3 ${navOpen ? '' : 'flex flex-col items-center'}`}>
-          {NAV.map(({ id, label, icon: Icon }) => (
+          {NAV.map(({ id, label, icon: Icon }, idx) => (
             <button
               key={id}
               onClick={() => setView(id)}
               title={navOpen ? undefined : label}
-              className={`relative flex cursor-pointer items-center gap-3 rounded-xl text-sm transition-all duration-200 ${
-                navOpen ? 'w-full px-4 py-2.5' : 'h-10 w-10 justify-center'
-              } ${
+              className={`relative flex cursor-pointer items-center gap-3 rounded-xl text-sm transition-all duration-200 ${navOpen ? 'w-full px-4 py-2.5' : 'h-10 w-10 justify-center'} ${
                 view === id
                   ? 'bg-[#ff6a00]/10 font-semibold text-white'
                   : 'text-[#9c9aa6] hover:bg-white/5 hover:text-white'
@@ -138,7 +137,7 @@ export default function App() {
                 <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-[#ff6a00] shadow-[0_0_8px_rgba(255,106,0,.8)]" />
               )}
               <Icon size={16} className={`shrink-0 ${view === id ? 'text-[#ff6a00]' : ''}`} />
-              {navOpen && label}
+              {navOpen && <TypeText text={label} startDelay={idx * 150} className="truncate" />}
               {navOpen && id === 'files' && files.length > 0 && (
                 <span className="ml-auto rounded-full bg-[#ff6a00]/15 px-2 py-0.5 font-mono text-[10px] text-[#ff8534]">
                   {files.length}
