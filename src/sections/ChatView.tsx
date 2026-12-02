@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eraser, FileCode2, Globe, ImagePlus, Paperclip, SendHorizonal, Square, User, X } from 'lucide-react'
+import { Eraser, FileCode2, Globe, ImagePlus, MonitorPlay, Paperclip, RefreshCw, SendHorizonal, Square, User, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
 import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
@@ -15,6 +15,7 @@ import {
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, searchWeb } from '@/lib/web'
 import { extFromLang, extractCodeBlocks, nextFileName, type FileRecord } from '@/lib/files'
+import { buildPreviewDoc } from '@/lib/preview'
 
 interface Msg extends ChatMessage {
   id: string
@@ -126,6 +127,12 @@ export default function ChatView({
   filesRef.current = files
   const processedBlocks = useRef<Set<string>>(new Set())
 
+  // ─── Studio (aperçu) dans la colonne de droite ───────────────────────────
+  const [rightTab, setRightTab] = useState<'files' | 'studio'>('files')
+  const [studioDoc, setStudioDoc] = useState<string | null>(null)
+  const [studioNew, setStudioNew] = useState(false)
+  const [previewKey, setPreviewKey] = useState(0)
+
   useEffect(() => {
     if (busy) return // attendre la fin de la génération pour capturer le code complet
     messages.forEach((m) => {
@@ -144,7 +151,21 @@ export default function ChatView({
         })
       })
     })
-  }, [messages, busy, onSaveFile])
+
+    // Le studio apparaît : dès que le dernier message contient du HTML
+    // affichable, on assemble l'aperçu et on bascule sur l'onglet Studio.
+    const lastAssistant = [...messages]
+      .reverse()
+      .find((m) => m.role === 'assistant' && typeof m.content === 'string')
+    if (lastAssistant && typeof lastAssistant.content === 'string') {
+      const doc = buildPreviewDoc(extractCodeBlocks(lastAssistant.content))
+      if (doc && doc !== studioDoc) {
+        setStudioDoc(doc)
+        setStudioNew(true)
+        setRightTab('studio')
+      }
+    }
+  }, [messages, busy, onSaveFile, studioDoc])
 
   // ─── Pièces jointes ────────────────────────────────────────────────────────
 
@@ -591,34 +612,93 @@ export default function ChatView({
       </div>
       </div>{/* fin colonne conversation */}
 
-      {/* ─── Colonne fichiers à droite ─── */}
-      <aside className="flex min-h-0 w-72 shrink-0 flex-col border-l border-[#1c1c24] bg-[#0d0d11]">
-        <div className="flex items-center gap-2 border-b border-[#1c1c24] px-4 py-3">
-          <FileCode2 size={15} className="text-[#ff6a00]" />
-          <p className="text-xs font-semibold tracking-wide text-white">Fichiers</p>
-          <span className="rounded-full bg-[#ff6a00]/15 px-2 py-0.5 font-mono text-[10px] text-[#ff8534]">{files.length}</span>
+      {/* ─── Colonne droite : Fichiers + Studio (aperçu) ─── */}
+      <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l border-[#1c1c24] bg-[#0d0d11]">
+        {/* Onglets */}
+        <div className="flex items-center gap-1 border-b border-[#1c1c24] px-2 pt-2">
+          <button
+            onClick={() => setRightTab('files')}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-t-lg px-3 py-2 text-[11px] font-semibold transition-colors duration-200 ${
+              rightTab === 'files'
+                ? 'bg-[#ff6a00]/10 text-white shadow-[inset_0_-2px_0_#ff6a00]'
+                : 'text-[#6b6975] hover:text-white'
+            }`}
+          >
+            <FileCode2 size={13} className={rightTab === 'files' ? 'text-[#ff6a00]' : ''} />
+            Fichiers
+            <span className="rounded-full bg-[#ff6a00]/15 px-1.5 py-0.5 font-mono text-[9px] text-[#ff8534]">{files.length}</span>
+          </button>
+          <button
+            onClick={() => { setRightTab('studio'); setStudioNew(false) }}
+            className={`relative flex cursor-pointer items-center gap-1.5 rounded-t-lg px-3 py-2 text-[11px] font-semibold transition-colors duration-200 ${
+              rightTab === 'studio'
+                ? 'bg-[#ff6a00]/10 text-white shadow-[inset_0_-2px_0_#ff6a00]'
+                : 'text-[#6b6975] hover:text-white'
+            }`}
+          >
+            <MonitorPlay size={13} className={rightTab === 'studio' ? 'text-[#ff6a00]' : ''} />
+            Studio
+            {studioNew && (
+              <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#ff6a00] shadow-[0_0_8px_rgba(255,106,0,.9)]" />
+            )}
+          </button>
         </div>
-        <div className="panel-grid min-h-0 flex-1 overflow-y-auto p-2">
-          {files.length === 0 ? (
-            <p className="px-3 py-6 text-center text-[11px] leading-relaxed text-[#6b6975]">
-              Le code écrit par LEXOS dans le chat apparaît ici automatiquement.
-            </p>
-          ) : (
-            files.map((f, idx) => (
-              <button
-                key={f.id}
-                onClick={() => openFilePanel(f)}
-                className="mb-1 flex w-full cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors duration-150 hover:border-[#ff6a00]/30 hover:bg-[#ff6a00]/10"
-              >
-                <FileCode2 size={13} className="shrink-0 text-[#ff8534]" />
-                <span className="min-w-0 flex-1">
-                  <TypeText text={f.name} speed={22} startDelay={idx * 90} className="block truncate font-mono text-[11px] text-[#e8e6ef]" />
-                  <span className="block text-[9px] uppercase text-[#6b6975]">{f.lang} · {f.content.length} car.</span>
-                </span>
-              </button>
-            ))
-          )}
-        </div>
+
+        {/* Contenu de l'onglet actif */}
+        {rightTab === 'files' ? (
+          <div className="panel-grid min-h-0 flex-1 overflow-y-auto p-2">
+            {files.length === 0 ? (
+              <p className="px-3 py-6 text-center text-[11px] leading-relaxed text-[#6b6975]">
+                Le code écrit par LEXOS dans le chat apparaît ici automatiquement.
+              </p>
+            ) : (
+              files.map((f, idx) => (
+                <button
+                  key={f.id}
+                  onClick={() => openFilePanel(f)}
+                  className="mb-1 flex w-full cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors duration-150 hover:border-[#ff6a00]/30 hover:bg-[#ff6a00]/10"
+                >
+                  <FileCode2 size={13} className="shrink-0 text-[#ff8534]" />
+                  <span className="min-w-0 flex-1">
+                    <TypeText text={f.name} speed={22} startDelay={idx * 90} className="block truncate font-mono text-[11px] text-[#e8e6ef]" />
+                    <span className="block text-[9px] uppercase text-[#6b6975]">{f.lang} · {f.content.length} car.</span>
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">
+            {studioDoc ? (
+              <>
+                <div className="flex items-center justify-between border-b border-[#1c1c24] px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6b6975]">
+                    Aperçu live
+                  </p>
+                  <button
+                    onClick={() => setPreviewKey((k) => k + 1)}
+                    title="Relancer l'aperçu"
+                    className="cursor-pointer rounded p-1 text-[#6b6975] transition-colors duration-150 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                  >
+                    <RefreshCw size={12} />
+                  </button>
+                </div>
+                <iframe
+                  key={previewKey}
+                  sandbox="allow-scripts"
+                  srcDoc={studioDoc}
+                  title="Aperçu Studio"
+                  className="min-h-0 w-full flex-1 bg-white"
+                />
+              </>
+            ) : (
+              <p className="px-4 py-8 text-center text-[11px] leading-relaxed text-[#6b6975]">
+                Dès que LEXOS écrit du HTML (avec CSS / JS), l'aperçu s'affiche ici
+                automatiquement à la fin de sa réponse.
+              </p>
+            )}
+          </div>
+        )}
       </aside>
 
       <FileViewer
