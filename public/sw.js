@@ -1,7 +1,7 @@
 /* LEXOS CODEX — service worker minimal.
    Assets : cache-first. Pages HTML : network-first (évite les index.html périmés
    après une mise à jour, qui cassent le démarrage de l'app). */
-const CACHE = 'lexos-codex-v2'
+const CACHE = 'lexos-codex-v3'
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html'])))
