@@ -34,6 +34,62 @@ export function addFile(files: FileRecord[], f: Omit<FileRecord, 'id' | 'created
   return [rec, ...files]
 }
 
+/** Ajoute le fichier, ou met à jour le contenu si un fichier porte déjà le même nom. */
+export function upsertFile(files: FileRecord[], f: Omit<FileRecord, 'id' | 'createdAt'>): FileRecord[] {
+  const idx = files.findIndex((x) => x.name === f.name)
+  if (idx === -1) return addFile(files, f)
+  const next = [...files]
+  next[idx] = { ...next[idx], ...f }
+  return next
+}
+
+export interface CodeBlock {
+  lang: string
+  code: string
+  name?: string
+}
+
+const FILE_TOKEN = /^[\w./-]+\.[\w]{1,8}$/
+
+/**
+ * Extrait tous les blocs de code d'un message (```lang ... ```).
+ * Détecte le nom du fichier dans l'en-tête (```tsx src/App.tsx) ou dans un
+ * premier commentaire « fichier: nom.ext ».
+ */
+export function extractCodeBlocks(md: string): CodeBlock[] {
+  const out: CodeBlock[] = []
+  const re = /```([^\n`]*)\n([\s\S]*?)(?:```|$)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(md)) !== null) {
+    const info = (m[1] || '').trim()
+    const code = m[2].replace(/\n+$/, '')
+    if (!code.trim()) continue
+
+    const tokens = info ? info.split(/\s+/) : []
+    let lang = 'txt'
+    let name: string | undefined
+
+    tokens.forEach((t, i) => {
+      const clean = t.replace(/^[a-z]+:/i, '') || t
+      if (FILE_TOKEN.test(clean)) {
+        name = clean.split('/').pop()
+        if (i === 0) lang = extFromLang(clean.split('.').pop() ?? '')
+      } else if (i === 0) {
+        lang = t
+      }
+    })
+
+    if (!name) {
+      const firstLine = code.split('\n', 1)[0] ?? ''
+      const fm = firstLine.match(/^\s*(?:\/\/|#|<!--|\/\*)\s*fichier\s*:\s*([\w./-]+\.[\w]+)/i)
+      if (fm) name = fm[1].split('/').pop()
+    }
+
+    out.push({ lang, code, name })
+  }
+  return out
+}
+
 export function nextFileName(files: FileRecord[], ext: string): string {
   let i = 1
   for (;;) {

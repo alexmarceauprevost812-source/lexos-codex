@@ -13,7 +13,7 @@ import {
   type LocalModel,
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, searchWeb } from '@/lib/web'
-import { extFromLang, nextFileName, type FileRecord } from '@/lib/files'
+import { extFromLang, extractCodeBlocks, nextFileName, type FileRecord } from '@/lib/files'
 
 interface Msg extends ChatMessage {
   id: string
@@ -113,6 +113,33 @@ export default function ChatView({
       source: 'chat',
     })
   }
+
+  // ─── Capture automatique des fichiers écrits dans le chat ────────────────
+  // Quand LEXOS termine une réponse, chaque bloc de code devient un fichier
+  // dans la colonne de droite. Les blocs nommés (```tsx src/App.tsx ou
+  // commentaire « fichier: nom ») se mettent à jour au lieu de se dupliquer.
+
+  const filesRef = useRef(files)
+  filesRef.current = files
+  const processedBlocks = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (busy) return // attendre la fin de la génération pour capturer le code complet
+    messages.forEach((m) => {
+      if (m.role !== 'assistant' || typeof m.content !== 'string') return
+      extractCodeBlocks(m.content).forEach((b, i) => {
+        const key = `${m.id}:${i}`
+        if (processedBlocks.current.has(key)) return
+        processedBlocks.current.add(key)
+        onSaveFile({
+          name: b.name ?? nextFileName(filesRef.current, extFromLang(b.lang)),
+          lang: b.lang,
+          content: b.code,
+          source: 'chat',
+        })
+      })
+    })
+  }, [messages, busy, onSaveFile])
 
   // ─── Pièces jointes ────────────────────────────────────────────────────────
 
@@ -566,7 +593,7 @@ export default function ChatView({
         <div className="panel-grid min-h-0 flex-1 overflow-y-auto p-2">
           {files.length === 0 ? (
             <p className="px-3 py-6 text-center text-[11px] leading-relaxed text-[#6b6975]">
-              Le code du chat (bouton « Fichier » sur un bloc) et du Studio arrive ici.
+              Le code écrit par LEXOS dans le chat apparaît ici automatiquement.
             </p>
           ) : (
             files.map((f) => (

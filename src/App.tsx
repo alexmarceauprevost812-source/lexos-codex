@@ -5,7 +5,7 @@ import StudioView from '@/sections/StudioView'
 import FilesView from '@/sections/FilesView'
 import SettingsView from '@/sections/SettingsView'
 import { fetchLocalModels, loadSettings, saveSettings, testConnection, type EngineSettings, type LocalModel } from '@/lib/engine'
-import { addFile, loadFiles, persistFiles, type FileRecord } from '@/lib/files'
+import { loadFiles, persistFiles, upsertFile, type FileRecord } from '@/lib/files'
 import { APP_VERSION, COMMIT_SHA } from '@/lib/update'
 
 type View = 'chat' | 'studio' | 'files' | 'settings'
@@ -51,7 +51,7 @@ export default function App() {
   }, [checkEngine])
 
   const saveFile = useCallback((f: Omit<FileRecord, 'id' | 'createdAt'>) => {
-    setFiles((prev) => addFile(prev, f))
+    setFiles((prev) => upsertFile(prev, f))
   }, [])
 
   const changeModel = useCallback((id: string) => {
