@@ -153,7 +153,10 @@ export async function pushToGithub(
       throw new Error(`Dépôt « ${owner}/${name} » introuvable — vérifie le nom dans Paramètres → GitHub`)
     }
     if (res.status === 401 || res.status === 403) {
-      throw new Error(`Token refusé par GitHub (HTTP ${res.status})${msg ? ` : ${msg}` : ''} — régénère-le dans Paramètres`)
+      const hint = /not accessible|personal access token/i.test(msg)
+        ? ' — ton token peut lire mais pas écrire : sur github.com → Settings → Developer settings → Fine-grained tokens, passe « Contents » sur « Read and write » (ou utilise gh auth token)'
+        : ' — régénère le token dans Paramètres'
+      throw new Error(`Token refusé par GitHub (HTTP ${res.status})${msg ? ` : ${msg}` : ''}${hint}`)
     }
     throw new Error(`Envoi échoué (HTTP ${res.status})${msg ? ` : ${msg}` : ''}`)
   }
