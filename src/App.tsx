@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Download, FolderOpen, MessageSquareCode, MonitorPlay, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
+import { Download, FolderOpen, MessageCircle, MessageSquareCode, MonitorPlay, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
 import ChatView from '@/sections/ChatView'
 import TypeText from '@/components/TypeText'
 import StudioView from '@/sections/StudioView'
@@ -9,10 +9,11 @@ import { fetchLocalModels, loadSettings, saveSettings, testConnection, type Engi
 import { loadFiles, persistFiles, upsertFile, type FileRecord } from '@/lib/files'
 import { APP_VERSION, COMMIT_SHA } from '@/lib/update'
 
-type View = 'chat' | 'studio' | 'files' | 'settings'
+type View = 'chat' | 'codex' | 'studio' | 'files' | 'settings'
 
 const NAV: Array<{ id: View; label: string; icon: typeof MonitorPlay }> = [
-  { id: 'chat', label: 'Codex Chat', icon: MessageSquareCode },
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
+  { id: 'codex', label: 'Codex Chat', icon: MessageSquareCode },
   { id: 'studio', label: 'Studio', icon: MonitorPlay },
   { id: 'files', label: 'Fichiers', icon: FolderOpen },
   { id: 'settings', label: 'Paramètres', icon: Settings2 },
@@ -211,6 +212,19 @@ export default function App() {
       <main className="min-w-0 flex-1">
         {view === 'chat' && (
           <ChatView
+            mode="chat"
+            settings={settings}
+            engineOnline={engineOnline}
+            files={files}
+            models={models}
+            onModelChange={changeModel}
+            onSaveFile={saveFile}
+            onDeleteFile={(id) => setFiles((p) => p.filter((f) => f.id !== id))}
+          />
+        )}
+        {view === 'codex' && (
+          <ChatView
+            mode="codex"
             settings={settings}
             engineOnline={engineOnline}
             files={files}

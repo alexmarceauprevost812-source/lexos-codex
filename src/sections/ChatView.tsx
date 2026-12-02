@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eraser, FileCode2, Globe, ImagePlus, Maximize2, MonitorPlay, Paperclip, RefreshCw, SendHorizonal, Square, User, X } from 'lucide-react'
+import { CloudSun, Eraser, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, RefreshCw, SendHorizonal, Square, User, Video, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
 import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
@@ -13,7 +13,7 @@ import {
   type EngineSettings,
   type LocalModel,
 } from '@/lib/engine'
-import { fetchGithub, fetchPage, searchWeb } from '@/lib/web'
+import { fetchGithub, fetchPage, getWeather, searchImages, searchVideos, searchWeb, type MediaResult } from '@/lib/web'
 import { extFromLang, extractCodeBlocks, nextFileName, type FileRecord } from '@/lib/files'
 import { buildPreviewDoc } from '@/lib/preview'
 
@@ -30,7 +30,7 @@ export interface Attachment {
   data: string
 }
 
-const CHAT_KEY = 'rea.chat'
+const CHAT_KEYS = { codex: 'rea.chat', chat: 'rea.discuss' } as const
 
 const SUGGESTIONS = [
   'Écris une fonction Python qui trie une liste de dictionnaires par clé',
@@ -39,9 +39,16 @@ const SUGGESTIONS = [
   'Génère un script shell qui surveille un dossier',
 ]
 
-function load(): Msg[] {
+const SUGGESTIONS_CHAT = [
+  'Explique-moi l\'intelligence artificielle en une minute',
+  'Donne-moi des idées pour apprendre à coder',
+  'Raconte-moi une anecdote sur Internet',
+  'Aide-moi à rédiger un message professionnel',
+]
+
+function load(key: string): Msg[] {
   try {
-    const raw = localStorage.getItem(CHAT_KEY)
+    const raw = localStorage.getItem(key)
     if (raw) return JSON.parse(raw) as Msg[]
   } catch {
     /* ignore */
@@ -53,6 +60,7 @@ let uid = 0
 const nid = () => `m${Date.now().toString(36)}-${uid++}`
 
 export default function ChatView({
+  mode = 'codex',
   settings,
   engineOnline,
   files,
@@ -61,6 +69,7 @@ export default function ChatView({
   onSaveFile,
   onDeleteFile,
 }: {
+  mode?: 'codex' | 'chat'
   settings: EngineSettings
   engineOnline: boolean
   files: FileRecord[]
@@ -69,14 +78,16 @@ export default function ChatView({
   onSaveFile: (f: Omit<FileRecord, 'id' | 'createdAt'>) => void
   onDeleteFile: (id: string) => void
 }) {
-  const [messages, setMessages] = useState<Msg[]>(load)
+  const chatKey = CHAT_KEYS[mode]
+  const [messages, setMessages] = useState<Msg[]>(() => load(chatKey))
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
-  const [tool, setTool] = useState<'web' | 'github' | null>(null)
+  const [tool, setTool] = useState<'web' | 'github' | 'images' | 'video' | 'meteo' | null>(null)
   const [toolInput, setToolInput] = useState('')
   const [toolBusy, setToolBusy] = useState(false)
   const [toolError, setToolError] = useState('')
+  const [mediaResults, setMediaResults] = useState<MediaResult[]>([])
   const abortRef = useRef<AbortController | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
@@ -100,8 +111,8 @@ export default function ChatView({
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id
 
   useEffect(() => {
-    localStorage.setItem(CHAT_KEY, JSON.stringify(messages))
-  }, [messages])
+    localStorage.setItem(chatKey, JSON.stringify(messages))
+  }, [messages, chatKey])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -143,7 +154,8 @@ export default function ChatView({
   }
 
   useEffect(() => {
-    if (busy) return // attendre la fin de la génération pour capturer le code complet
+    if (busy || mode === 'chat') return // le Chat libre ne capture pas de fichiers
+    // attendre la fin de la génération pour capturer le code complet
     messages.forEach((m) => {
       if (m.role !== 'assistant' || typeof m.content !== 'string') return
       extractCodeBlocks(m.content).forEach((b, i) => {
@@ -174,7 +186,7 @@ export default function ChatView({
         setRightTab('studio')
       }
     }
-  }, [messages, busy, onSaveFile, studioDoc])
+  }, [messages, busy, onSaveFile, studioDoc, mode])
 
   // ─── Pièces jointes ────────────────────────────────────────────────────────
 
@@ -224,17 +236,40 @@ export default function ChatView({
           const content = await searchWeb(q, settings.jinaKey || undefined)
           addAttachment({ kind: 'web', name: `recherche : ${q}`, data: content })
         }
+        setToolInput('')
+        setTool(null)
+      } else if (tool === 'images' || tool === 'video') {
+        const results = tool === 'images' ? await searchImages(q) : await searchVideos(q)
+        if (results.length === 0) setToolError(`Aucun résultat pour « ${q} »`)
+        setMediaResults(results)
+        setToolInput('')
+      } else if (tool === 'meteo') {
+        const report = await getWeather(q)
+        addAttachment({ kind: 'web', name: `météo : ${q}`, data: report })
+        setToolInput('')
+        setTool(null)
       } else {
         const res = await fetchGithub(q, settings.githubToken || undefined)
         addAttachment({ kind: 'web', name: `github : ${res.name}`, data: res.content })
+        setToolInput('')
+        setTool(null)
       }
-      setToolInput('')
-      setTool(null)
     } catch (e) {
       setToolError(e instanceof Error ? e.message : String(e))
     } finally {
       setToolBusy(false)
     }
+  }
+
+  /** Ajoute un résultat image/vidéo comme pièce jointe du prochain message. */
+  const pickMedia = (m: MediaResult) => {
+    if (tool === 'video') {
+      addAttachment({ kind: 'web', name: `vidéo : ${m.title}`, data: `${m.url}${m.page ? `\nPage : ${m.page}` : ''}` })
+    } else {
+      addAttachment({ kind: 'image', name: m.title, data: m.url })
+    }
+    setMediaResults([])
+    setTool(null)
   }
 
   /** Assemble texte + pièces jointes au format OpenAI multimodal. */
@@ -299,7 +334,11 @@ export default function ChatView({
       }
       const ac = new AbortController()
       abortRef.current = ac
-      await streamChat(settings, [...history, { role: 'user', content }], {
+      const sys =
+        mode === 'chat'
+          ? [{ role: 'system' as const, content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
+          : []
+      await streamChat(settings, [...sys, ...history, { role: 'user', content }], {
         signal: ac.signal,
         onToken: (chunk) => {
           setMessages((prev) =>
@@ -338,7 +377,7 @@ export default function ChatView({
       <header className="flex items-center justify-between border-b border-[#1c1c24] px-6 py-3">
         <div className="flex items-center gap-3">
           <AgentAvatar size={26} state={busy ? 'thinking' : 'idle'} />
-          <h1 className="text-sm font-semibold tracking-wide text-white">Codex Chat</h1>
+          <h1 className="text-sm font-semibold tracking-wide text-white">{mode === 'chat' ? 'Chat' : 'Codex Chat'}</h1>
           <span
             className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
               engineOnline
@@ -366,14 +405,15 @@ export default function ChatView({
               <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#ff6a00]/40 bg-[#ff6a00]/10 shadow-[0_0_30px_rgba(255,106,0,.25)]">
                 <AgentAvatar size={44} state="idle" />
               </div>
-              <p className="text-lg font-semibold text-white">LEXOS Codex</p>
+              <p className="text-lg font-semibold text-white">{mode === 'chat' ? 'LEXOS Chat' : 'LEXOS Codex'}</p>
               <p className="mt-1 max-w-sm text-sm text-[#9c9aa6]">
-                Pose ta question — le code généré peut être envoyé directement dans le panneau
-                <span className="text-[#ff8534]"> Fichiers</span>.
+                {mode === 'chat'
+                  ? 'Discute avec LEXOS de n\'importe quel sujet — réponses en français.'
+                  : <>Pose ta question — le code généré peut être envoyé directement dans le panneau<span className="text-[#ff8534]"> Fichiers</span>.</>}
               </p>
             </div>
             <div className="grid w-full max-w-2xl grid-cols-1 gap-2 md:grid-cols-2">
-              {SUGGESTIONS.map((s) => (
+              {(mode === 'chat' ? SUGGESTIONS_CHAT : SUGGESTIONS).map((s) => (
                 <button
                   key={s}
                   onClick={() => void send(s)}
@@ -489,42 +529,79 @@ export default function ChatView({
             </p>
           )}
 
-          {/* Popover outil web / github */}
+          {/* Popover outils : web / github / images / vidéo / météo */}
           {tool && (
-            <div className="mb-2 flex items-center gap-2 rounded-xl border border-[#ff6a00]/30 bg-[#0d0d11] p-2 shadow-[0_0_20px_rgba(255,106,0,.12)]">
-              {tool === 'web' ? <Globe size={14} className="shrink-0 text-[#ff6a00]" /> : <GithubIcon />}
-              <input
-                autoFocus
-                value={toolInput}
-                onChange={(e) => setToolInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void runTool()
-                  if (e.key === 'Escape') setTool(null)
-                }}
-                placeholder={
-                  tool === 'web'
-                    ? 'Recherche web ou URL de page (ex : react hooks, github.com/…)…'
-                    : 'URL GitHub (ex : github.com/owner/repo ou …/blob/main/src/app.ts)…'
-                }
-                className="min-w-0 flex-1 bg-transparent font-mono text-xs text-white placeholder-[#6b6975] outline-none"
-              />
-              <button
-                onClick={() => void runTool()}
-                disabled={!toolInput.trim() || toolBusy}
-                className="neon-btn shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:opacity-40"
-              >
-                {toolBusy ? '…' : 'Ajouter'}
-              </button>
-              <button
-                onClick={() => {
-                  setTool(null)
-                  setToolError('')
-                }}
-                title="Fermer"
-                className="shrink-0 cursor-pointer rounded p-1 text-[#9c9aa6] transition-colors duration-150 hover:text-white"
-              >
-                <X size={13} />
-              </button>
+            <div className="mb-2 rounded-xl border border-[#ff6a00]/30 bg-[#0d0d11] p-2 shadow-[0_0_20px_rgba(255,106,0,.12)]">
+              <div className="flex items-center gap-2">
+                {tool === 'web' && <Globe size={14} className="shrink-0 text-[#ff6a00]" />}
+                {tool === 'github' && <GithubIcon />}
+                {tool === 'images' && <Images size={14} className="shrink-0 text-[#ff6a00]" />}
+                {tool === 'video' && <Video size={14} className="shrink-0 text-[#ff6a00]" />}
+                {tool === 'meteo' && <CloudSun size={14} className="shrink-0 text-[#ff6a00]" />}
+                <input
+                  autoFocus
+                  value={toolInput}
+                  onChange={(e) => setToolInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void runTool()
+                    if (e.key === 'Escape') setTool(null)
+                  }}
+                  placeholder={
+                    tool === 'web'
+                      ? 'Recherche web ou URL de page (ex : react hooks, github.com/…)…'
+                      : tool === 'github'
+                        ? 'URL GitHub (ex : github.com/owner/repo ou …/blob/main/src/app.ts)…'
+                        : tool === 'images'
+                          ? 'Chercher des images (ex : chat noir, paysage montagne…)…'
+                          : tool === 'video'
+                            ? 'Chercher des vidéos (ex : astronomie, océan…)…'
+                            : 'Météo d\'une ville (ex : Paris, Marseille…)…'
+                  }
+                  className="min-w-0 flex-1 bg-transparent font-mono text-xs text-white placeholder-[#6b6975] outline-none"
+                />
+                <button
+                  onClick={() => void runTool()}
+                  disabled={!toolInput.trim() || toolBusy}
+                  className="neon-btn shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:opacity-40"
+                >
+                  {toolBusy ? '…' : tool === 'images' || tool === 'video' ? 'Chercher' : 'Ajouter'}
+                </button>
+                <button
+                  onClick={() => {
+                    setTool(null)
+                    setToolError('')
+                    setMediaResults([])
+                  }}
+                  title="Fermer"
+                  className="shrink-0 cursor-pointer rounded p-1 text-[#9c9aa6] transition-colors duration-150 hover:text-white"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              {/* Résultats images / vidéos : grille de miniatures cliquables */}
+              {mediaResults.length > 0 && (
+                <div className="mt-2 grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
+                  {mediaResults.map((m, i) => (
+                    <button
+                      key={i}
+                      onClick={() => pickMedia(m)}
+                      title={`Ajouter : ${m.title}`}
+                      className="group relative aspect-video cursor-pointer overflow-hidden rounded-lg border border-[#2a2a33] transition-all duration-150 hover:border-[#ff6a00]/60 hover:shadow-[0_0_12px_rgba(255,106,0,.25)]"
+                    >
+                      <img
+                        src={m.thumb}
+                        alt={m.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-left text-[8px] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                        {m.title}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -563,6 +640,39 @@ export default function ChatView({
               >
                 <GithubIcon /> GitHub
               </button>
+              <button
+                onClick={() => {
+                  setTool(tool === 'images' ? null : 'images')
+                  setMediaResults([])
+                }}
+                title="Chercher des images sur Internet"
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                  tool === 'images' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                }`}
+              >
+                <Images size={13} /> Images
+              </button>
+              <button
+                onClick={() => {
+                  setTool(tool === 'video' ? null : 'video')
+                  setMediaResults([])
+                }}
+                title="Chercher des vidéos sur Internet"
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                  tool === 'video' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                }`}
+              >
+                <Video size={13} /> Vidéo
+              </button>
+              <button
+                onClick={() => setTool(tool === 'meteo' ? null : 'meteo')}
+                title="Météo d'une ville"
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                  tool === 'meteo' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                }`}
+              >
+                <CloudSun size={13} /> Météo
+              </button>
             </div>
 
             <div className="flex items-end gap-3">
@@ -572,7 +682,7 @@ export default function ChatView({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKey}
               rows={Math.min(6, Math.max(3, input.split('\n').length))}
-              placeholder="Décris ce que LEXOS doit coder… (Entrée pour envoyer)"
+              placeholder={mode === 'chat' ? 'Discute avec LEXOS… (Entrée pour envoyer)' : 'Décris ce que LEXOS doit coder… (Entrée pour envoyer)'}
               className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-[#6b6975] outline-none"
             />
             {busy ? (
@@ -621,7 +731,8 @@ export default function ChatView({
       </div>
       </div>{/* fin colonne conversation */}
 
-      {/* ─── Colonne droite : Fichiers + Studio (aperçu) ─── */}
+      {/* ─── Colonne droite : Fichiers + Studio (aperçu) — Codex seulement ─── */}
+      {mode === 'codex' && (
       <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l border-[#1c1c24] bg-[#0d0d11]">
         {/* Onglets */}
         <div className="flex items-center gap-1 border-b border-[#1c1c24] px-2 pt-2">
@@ -718,6 +829,7 @@ export default function ChatView({
           </div>
         )}
       </aside>
+      )}
 
       <FileViewer
         file={openFile}

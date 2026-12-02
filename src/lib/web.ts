@@ -200,3 +200,101 @@ export async function pushAllToGithub(
   }
   return result
 }
+
+// ─── Images & vidéos (Wikimedia Commons, sans clé, CORS ouvert) ─────────────
+
+export interface MediaResult {
+  title: string
+  url: string
+  thumb: string
+  page?: string
+}
+
+async function commonsSearch(query: string, video: boolean): Promise<MediaResult[]> {
+  const params = new URLSearchParams({
+    action: 'query',
+    generator: 'search',
+    gsrsearch: `${query} filetype:${video ? 'video' : 'bitmap'}`,
+    gsrnamespace: '6',
+    gsrlimit: '12',
+    prop: 'imageinfo',
+    iiprop: 'url|mime',
+    iiurlwidth: '400',
+    format: 'json',
+    origin: '*',
+  })
+  const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`)
+  if (!res.ok) throw new Error(`Wikimedia a répondu HTTP ${res.status}`)
+  const data = (await res.json()) as {
+    query?: { pages?: Record<string, { title?: string; imageinfo?: { url?: string; thumburl?: string; descriptionurl?: string }[] }> }
+  }
+  const pages = data.query?.pages ?? {}
+  return Object.values(pages)
+    .map((p) => ({
+      title: (p.title ?? '').replace(/^File:/, ''),
+      url: p.imageinfo?.[0]?.url ?? '',
+      thumb: p.imageinfo?.[0]?.thumburl ?? p.imageinfo?.[0]?.url ?? '',
+      page: p.imageinfo?.[0]?.descriptionurl,
+    }))
+    .filter((m) => m.url)
+}
+
+export function searchImages(query: string): Promise<MediaResult[]> {
+  return commonsSearch(query, false)
+}
+
+export function searchVideos(query: string): Promise<MediaResult[]> {
+  return commonsSearch(query, true)
+}
+
+// ─── Météo (Open-Meteo, sans clé, CORS ouvert) ───────────────────────────────
+
+const WMO: Record<number, string> = {
+  0: 'ciel dégagé', 1: 'plutôt dégagé', 2: 'partiellement nuageux', 3: 'couvert',
+  45: 'brouillard', 48: 'brouillard givrant',
+  51: 'bruine légère', 53: 'bruine', 55: 'bruine dense', 56: 'bruine verglaçante', 57: 'bruine verglaçante dense',
+  61: 'pluie légère', 63: 'pluie', 65: 'pluie forte', 66: 'pluie verglaçante', 67: 'pluie verglaçante forte',
+  71: 'neige légère', 73: 'neige', 75: 'neige forte', 77: 'grésil',
+  80: 'averses légères', 81: 'averses', 82: 'averses violentes',
+  85: 'averses de neige légères', 86: 'averses de neige fortes',
+  95: 'orage', 96: 'orage avec grêle', 99: 'orage fort avec grêle',
+}
+
+const wmo = (code: number) => WMO[code] ?? `code météo ${code}`
+
+/** Météo d'une ville : géocodage + prévisions, résumé en français. */
+export async function getWeather(city: string): Promise<string> {
+  const geoRes = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=fr`
+  )
+  if (!geoRes.ok) throw new Error(`Géocodage impossible (HTTP ${geoRes.status})`)
+  const geo = (await geoRes.json()) as { results?: { name: string; country?: string; latitude: number; longitude: number }[] }
+  const loc = geo.results?.[0]
+  if (!loc) throw new Error(`Ville introuvable : « ${city} »`)
+
+  const wRes = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}` +
+      '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4'
+  )
+  if (!wRes.ok) throw new Error(`Prévisions indisponibles (HTTP ${wRes.status})`)
+  const w = (await wRes.json()) as {
+    current?: { temperature_2m?: number; apparent_temperature?: number; relative_humidity_2m?: number; weather_code?: number; wind_speed_10m?: number }
+    daily?: { time?: string[]; weather_code?: number[]; temperature_2m_max?: number[]; temperature_2m_min?: number[] }
+  }
+  const c = w.current
+  if (!c) throw new Error('Données météo vides')
+  const d = w.daily
+  const lines = [
+    `Météo pour ${loc.name}${loc.country ? ` (${loc.country})` : ''} — actuellement ${c.temperature_2m}°C, ${wmo(c.weather_code ?? -1)}.`,
+    `Ressenti ${c.apparent_temperature}°C · humidité ${c.relative_humidity_2m}% · vent ${c.wind_speed_10m} km/h.`,
+  ]
+  if (d?.time && d.weather_code && d.temperature_2m_max && d.temperature_2m_min) {
+    lines.push('Prévisions :')
+    d.time.slice(1).forEach((t, i) => {
+      const date = new Date(t + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+      lines.push(`- ${date} : ${wmo(d.weather_code![i + 1])}, ${d.temperature_2m_min![i + 1]}°C à ${d.temperature_2m_max![i + 1]}°C`)
+    })
+  }
+  return lines.join('\n')
+}
