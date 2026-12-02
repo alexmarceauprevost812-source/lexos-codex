@@ -41,7 +41,7 @@ export default function SettingsView({
   const [ghCheck, setGhCheck] = useState<
     | { kind: 'idle' }
     | { kind: 'running' }
-    | { kind: 'ok'; login: string; repoOk: boolean; canWrite: boolean; repoName?: string }
+    | { kind: 'ok'; login: string; repoOk: boolean; canWrite: boolean | 'unknown'; repoName?: string }
     | { kind: 'error'; msg: string }
   >({ kind: 'idle' })
 
@@ -67,7 +67,7 @@ export default function SettingsView({
       const scopesHeader = me.headers.get('x-oauth-scopes')
       const scopes = scopesHeader === null ? null : scopesHeader.split(',').map((x) => x.trim()).filter(Boolean)
       let repoOk = false
-      let canWrite = false
+      let canWrite: boolean | 'unknown' = false
       let repoName: string | undefined
       const target = normalizeRepo(settings.githubRepo)
       if (target) {
@@ -77,8 +77,15 @@ export default function SettingsView({
           const data = (await r.json()) as { full_name?: string; permissions?: { push?: boolean } }
           repoName = data.full_name
           const isPrivate = (data as { private?: boolean }).private !== false
-          const scopeOk = scopes === null || scopes.includes('repo') || (!isPrivate && scopes.includes('public_repo'))
-          canWrite = !!data.permissions?.push && scopeOk
+          if (!data.permissions?.push) {
+            canWrite = false
+          } else if (scopes === null) {
+            // Token fine-grained : GitHub n'indique pas si « Contents » est en écriture
+            // sans tenter d'écrire → on ne peut pas le confirmer ici.
+            canWrite = 'unknown'
+          } else {
+            canWrite = scopes.includes('repo') || (!isPrivate && scopes.includes('public_repo'))
+          }
         }
       }
       setGhCheck({ kind: 'ok', login, repoOk, canWrite, repoName })
@@ -403,8 +410,13 @@ export default function SettingsView({
               {ghCheck.kind === 'ok' && (
                 <p className="text-[11px] font-medium text-[#4ade80]">
                   ✓ Connecté en tant que {ghCheck.login}
-                  {ghCheck.repoOk && ghCheck.canWrite && ` — dépôt ${ghCheck.repoName} accessible en écriture`}
-                  {ghCheck.repoOk && !ghCheck.canWrite && (
+                  {ghCheck.repoOk && ghCheck.canWrite === true && ` — dépôt ${ghCheck.repoName} accessible en écriture`}
+                  {ghCheck.repoOk && ghCheck.canWrite === 'unknown' && (
+                    <span className="text-[#fbbf24]">
+                      {` — dépôt ${ghCheck.repoName} visible. Token fine-grained : l'écriture ne peut pas être vérifiée d'avance — assure-toi que « Contents » est sur « Read and write »`}
+                    </span>
+                  )}
+                  {ghCheck.repoOk && ghCheck.canWrite === false && (
                     <span className="text-[#fbbf24]">
                       {` — ⚠ ${ghCheck.repoName} visible mais PAS en écriture : le token doit avoir « repo » (classique) ou « Contents : Read and write » (fine-grained)`}
                     </span>
