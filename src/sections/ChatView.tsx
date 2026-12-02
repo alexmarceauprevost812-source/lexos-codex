@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eraser, FileCode2, Globe, ImagePlus, MonitorPlay, Paperclip, RefreshCw, SendHorizonal, Square, User, X } from 'lucide-react'
+import { Eraser, FileCode2, Globe, ImagePlus, Maximize2, MonitorPlay, Paperclip, RefreshCw, SendHorizonal, Square, User, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
 import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
@@ -132,6 +132,15 @@ export default function ChatView({
   const [studioDoc, setStudioDoc] = useState<string | null>(null)
   const [studioNew, setStudioNew] = useState(false)
   const [previewKey, setPreviewKey] = useState(0)
+
+  /** Ouvre l'aperçu dans un vrai onglet du navigateur (pleine fenêtre). */
+  const openPreviewFullscreen = () => {
+    if (!studioDoc) return
+    const blob = new Blob([studioDoc], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank')
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
 
   useEffect(() => {
     if (busy) return // attendre la fin de la génération pour capturer le code complet
@@ -675,13 +684,22 @@ export default function ChatView({
                   <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6b6975]">
                     Aperçu live
                   </p>
-                  <button
-                    onClick={() => setPreviewKey((k) => k + 1)}
-                    title="Relancer l'aperçu"
-                    className="cursor-pointer rounded p-1 text-[#6b6975] transition-colors duration-150 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
-                  >
-                    <RefreshCw size={12} />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setPreviewKey((k) => k + 1)}
+                      title="Relancer l'aperçu"
+                      className="cursor-pointer rounded p-1 text-[#6b6975] transition-colors duration-150 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                    >
+                      <RefreshCw size={12} />
+                    </button>
+                    <button
+                      onClick={openPreviewFullscreen}
+                      title="Ouvrir en pleine fenêtre"
+                      className="cursor-pointer rounded p-1 text-[#6b6975] transition-colors duration-150 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  </div>
                 </div>
                 <iframe
                   key={previewKey}
