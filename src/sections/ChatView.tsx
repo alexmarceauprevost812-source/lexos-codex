@@ -111,7 +111,11 @@ export default function ChatView({
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id
 
   useEffect(() => {
-    localStorage.setItem(chatKey, JSON.stringify(messages))
+    try {
+      localStorage.setItem(chatKey, JSON.stringify(messages))
+    } catch {
+      // stockage plein (images…) : on garde la conversation en mémoire sans planter l'app
+    }
   }, [messages, chatKey])
 
   useEffect(() => {
@@ -352,7 +356,20 @@ export default function ChatView({
       if (e instanceof DOMException && e.name === 'AbortError') {
         setBusy(false)
       } else {
-        fail()
+        // Le moteur est en ligne mais a planté : on montre la vraie erreur
+        // au lieu d'une fausse réponse « mode démo ».
+        const err = e instanceof Error ? e.message : String(e)
+        const hint = !settings.model
+          ? ' — aucun modèle choisi : sélectionne-en un en haut du chat.'
+          : ' — vérifie que le modèle est bien chargé dans Ollama / LM Studio.'
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === asstMsg.id
+              ? { ...m, content: `${m.content}${m.content ? '\n\n' : ''}> ⚠️ **Erreur du moteur** : ${err}${hint}` }
+              : m
+          )
+        )
+        setBusy(false)
       }
     }
   }

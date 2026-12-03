@@ -48,7 +48,8 @@ export interface GithubResult {
 
 function ghHeaders(token?: string): Record<string, string> {
   const h: Record<string, string> = { Accept: 'application/vnd.github+json' }
-  const clean = token?.trim()
+  // enlève espaces, retours de ligne et caractères invisibles collés avec le token
+  const clean = token?.replace(/[\s\u200B-\u200D\uFEFF\u00A0"'`]/g, '')
   if (clean) h['Authorization'] = `Bearer ${clean}`
   return h
 }
@@ -121,12 +122,18 @@ export async function pushToGithub(
   token: string,
   message = 'Mise à jour depuis LEXOS CODEX'
 ): Promise<string> {
-  const clean = repo.trim().replace(/\s+/g, '')
+  // accepte « owner/repo », « https://github.com/owner/repo », « …/repo.git »
+  const clean = repo
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '')
   const [owner, name] = clean.split('/')
   if (!owner || !name || /[/\s]/.test(name)) {
     throw new Error(`Dépôt invalide « ${repo} » — format attendu : owner/repo (ex : alexmarceauprevost812-source/lexos-codex)`)
   }
-  const api = `https://api.github.com/repos/${owner}/${name}/contents/${encodeURIComponent(path)}`
+  const api = `https://api.github.com/repos/${owner}/${name}/contents/${path.split('/').map(encodeURIComponent).join('/')}`
 
   let sha: string | undefined
   const existing = await fetch(api, { headers: ghHeaders(token) })

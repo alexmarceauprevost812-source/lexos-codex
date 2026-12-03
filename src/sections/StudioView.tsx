@@ -58,12 +58,14 @@ export default function StudioView({
   const [busy, setBusy] = useState(false)
   const [lastPrompt, setLastPrompt] = useState('')
   const [copied, setCopied] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   const generate = async (instruction: string, previousHtml?: string) => {
     const text = instruction.trim()
     if (!text || busy) return
     setBusy(true)
+    setError(null)
     if (!previousHtml) {
       setLastPrompt(text)
       setPrompt('')
@@ -102,8 +104,10 @@ export default function StudioView({
       if (e instanceof DOMException && e.name === 'AbortError') {
         setBusy(false)
       } else {
-        await new Promise((r) => setTimeout(r, 600))
-        finish(demoStudioHtml(text))
+        // Vraie erreur du moteur : on la montre et on garde l'application d'avant
+        // (avant, on la remplaçait par la page démo et la modification était perdue).
+        setHtml(previousHtml ?? null)
+        setError(e instanceof Error ? e.message : String(e))
         setBusy(false)
       }
     }
@@ -151,6 +155,17 @@ export default function StudioView({
           </div>
         )}
       </header>
+      {error && (
+        <div className="flex items-start justify-between gap-3 border-b border-[#3a1c1c] bg-[#1a0d0d] px-6 py-2 text-xs text-[#ff9b8a]">
+          <span>
+            ⚠️ Erreur du moteur : {error}
+            {!settings.model && ' — aucun modèle choisi.'}
+          </span>
+          <button onClick={() => setError(null)} className="cursor-pointer text-[#9c9aa6] hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
 
       {!html ? (
         /* Écran d'accueil du studio */
