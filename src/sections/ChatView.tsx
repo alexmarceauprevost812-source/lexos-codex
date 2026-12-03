@@ -201,7 +201,8 @@ export default function ChatView({
           if (editStatusRef.current[key]) return // déjà appliqué (même après redémarrage)
           const target =
             filesRef.current.find((f) => f.name === b.name) ??
-            (filesRef.current.length === 1 ? filesRef.current[0] : undefined)
+            // sans nom de fichier seulement : un nom inconnu ne doit jamais toucher un autre fichier
+            (!b.name && filesRef.current.length === 1 ? filesRef.current[0] : undefined)
           let status: EditStatus
           if (!target) {
             status = { name: b.name ?? '?', applied: 0, failed: 0, missing: true }
