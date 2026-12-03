@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Copy, FilePlus2 } from 'lucide-react'
 import { extractCodeBlocks } from '@/lib/files'
+import { isEditLang, parseEdits } from '@/lib/edits'
 
 // ─── Mini moteur Markdown (chat) ─────────────────────────────────────────────
 
@@ -279,14 +280,81 @@ export function CodeBlock({
   )
 }
 
+// ─── Bloc de modification (lignes supprimées / ajoutées) ────────────────────
+
+export interface EditBlockStatus {
+  name: string
+  applied: number
+  failed: number
+  missing?: boolean
+}
+
+function DiffBlock({ name, code, status }: { name?: string; code: string; status?: EditBlockStatus }) {
+  const hunks = parseEdits(code)
+  let badge: ReactNode = <span className="text-[#9c9aa6]">en attente…</span>
+  if (status?.missing) badge = <span className="text-red-300">fichier « {status.name} » introuvable</span>
+  else if (status && status.failed === 0) badge = <span className="text-[#4ade80]">✓ appliqué</span>
+  else if (status && status.applied > 0)
+    badge = <span className="text-yellow-300">{status.applied} appliqué(s), {status.failed} non trouvé(s)</span>
+  else if (status) badge = <span className="text-red-300">✗ lignes introuvables dans le fichier</span>
+
+  let added = 0
+  let removed = 0
+  hunks.forEach((h) => {
+    if (h.search) removed += h.search.split('\n').length
+    if (h.replace) added += h.replace.split('\n').length
+  })
+
+  return (
+    <div className="my-2 overflow-hidden rounded-xl border border-[#26262e] bg-[#0c0c0f]">
+      <div className="flex items-center justify-between gap-2 border-b border-[#1e1e26] bg-[#121217] px-4 py-2 font-mono text-xs">
+        <span className="flex items-center gap-2">
+          <span className="uppercase tracking-widest text-[#ff8534]">modif</span>
+          <span className="text-[#c9c7d1]">{name ?? status?.name ?? 'fichier'}</span>
+          <span className="text-[#4ade80]">+{added}</span>
+          <span className="text-red-400">−{removed}</span>
+        </span>
+        {badge}
+      </div>
+      <pre className="overflow-x-auto py-2 font-mono text-[13px] leading-relaxed">
+        {hunks.length === 0 ? (
+          <div className="px-4 text-[#e8e6ef]">{code}</div>
+        ) : (
+          hunks.map((h, i) => (
+            <div key={i} className={i > 0 ? 'mt-2 border-t border-[#1e1e26] pt-2' : ''}>
+              {h.search &&
+                h.search.split('\n').map((l, j) => (
+                  <div key={`r${j}`} className="bg-red-500/10 px-4 text-red-300">
+                    <span className="mr-3 select-none text-red-500/70">−</span>
+                    {l || ' '}
+                  </div>
+                ))}
+              {h.replace &&
+                h.replace.split('\n').map((l, j) => (
+                  <div key={`a${j}`} className="bg-green-500/10 px-4 text-green-300">
+                    <span className="mr-3 select-none text-green-500/70">+</span>
+                    {l || ' '}
+                  </div>
+                ))}
+            </div>
+          ))
+        )}
+      </pre>
+    </div>
+  )
+}
+
 // ─── Rendu Markdown complet ──────────────────────────────────────────────────
 
 export function Markdown({
   text,
   onSave,
+  editStatus,
 }: {
   text: string
   onSave?: (code: string, lang: string) => void
+  /** statut d'un bloc « edit », par index de bloc de code */
+  editStatus?: (blockIndex: number) => EditBlockStatus | undefined
 }) {
   const segments = splitSegments(text)
   // noms de fichiers détectés (en-tête, commentaire ou texte juste avant le bloc)
@@ -300,9 +368,14 @@ export function Markdown({
         if (/\.[A-Za-z0-9]+$/.test(info)) info = info.split('.').pop() ?? info // ```main.py → py
         const code = seg.content.replace(/\n+$/, '')
         let name: string | undefined
+        let idx = -1
         if (code.trim()) {
-          const b = blocks[bi++]
+          idx = bi++
+          const b = blocks[idx]
           if (b && b.code === code) name = b.name
+        }
+        if (isEditLang(info)) {
+          return <DiffBlock key={i} name={name} code={seg.content} status={idx >= 0 ? editStatus?.(idx) : undefined} />
         }
         return <CodeBlock key={i} lang={info} code={seg.content} name={name} onSave={onSave} />
       })}
