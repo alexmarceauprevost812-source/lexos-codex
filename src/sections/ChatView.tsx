@@ -13,7 +13,7 @@ import {
   type EngineSettings,
   type LocalModel,
 } from '@/lib/engine'
-import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, type MediaResult } from '@/lib/web'
+import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, youtubeSearchUrl, type MediaResult } from '@/lib/web'
 import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
 import { buildPreviewDoc } from '@/lib/preview'
 
@@ -32,6 +32,8 @@ export interface Attachment {
   thumb?: string
   /** vidéo : adresse jouable dans le chat */
   src?: string
+  /** vidéo : lecteur intégré (Dailymotion…) */
+  embed?: string
 }
 
 const CHAT_KEYS = { codex: 'rea.chat', chat: 'rea.discuss' } as const
@@ -248,6 +250,7 @@ export default function ChatView({
         setToolInput('')
         setTool(null)
       } else if (tool === 'images' || tool === 'video') {
+        setLastMediaQuery(q)
         const results = tool === 'images' ? await searchImages(q) : await searchVideos(q)
         if (results.length === 0) setToolError(`Aucun résultat pour « ${q} »`)
         setMediaResults(results)
@@ -275,14 +278,16 @@ export default function ChatView({
    * Les résultats restent affichés : on peut en choisir plusieurs.
    */
   const [pickingMedia, setPickingMedia] = useState<string | null>(null)
+  const [lastMediaQuery, setLastMediaQuery] = useState('')
   const pickMedia = async (m: MediaResult) => {
     if (tool === 'video') {
       addAttachment({
         kind: 'video',
         name: m.title,
-        data: `Vidéo « ${m.title} » : ${m.playable ?? m.url}${m.page ? `\nPage : ${m.page}` : ''}`,
+        data: `Vidéo « ${m.title} » : ${m.page ?? m.playable ?? m.url}${m.page ? `\nPage : ${m.page}` : ''}`,
         thumb: m.thumb || undefined,
-        src: m.playable ?? m.url,
+        src: m.embed ? undefined : m.playable ?? m.url,
+        embed: m.embed,
       })
       return
     }
@@ -513,7 +518,16 @@ export default function ChatView({
                       {m.attachments
                         ?.filter((a) => a.kind === 'video' || (a.kind === 'web' && a.thumb))
                         .map((a) =>
-                          a.kind === 'video' ? (
+                          a.kind === 'video' && a.embed ? (
+                            <iframe
+                              key={a.id}
+                              src={a.embed}
+                              title={a.name}
+                              allow="autoplay; fullscreen; picture-in-picture"
+                              allowFullScreen
+                              className="aspect-video w-full rounded-lg border border-[#2a2a33] bg-black"
+                            />
+                          ) : a.kind === 'video' ? (
                             <video
                               key={a.id}
                               src={a.src}
@@ -650,6 +664,16 @@ export default function ChatView({
                 </button>
               </div>
 
+              {tool === 'video' && lastMediaQuery && (
+                <a
+                  href={youtubeSearchUrl(lastMediaQuery)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-block text-[11px] text-[#ff8534] underline-offset-2 hover:underline"
+                >
+                  ▶ Voir « {lastMediaQuery} » sur YouTube
+                </a>
+              )}
               {/* Résultats images / vidéos : grille de miniatures cliquables */}
               {mediaResults.length > 0 && (
                 <p className="mt-2 text-[10px] text-[#6b6975]">
