@@ -350,3 +350,42 @@ export function demoStudioHtml(prompt: string): string {
 </body>
 </html>`
 }
+
+// ─── Reprise d'une réponse interrompue ──────────────────────────────────────
+
+/** true si le moteur est Ollama (API native : il sait continuer un message commencé). */
+export function engineIsOllama(s: EngineSettings): boolean {
+  return isOllama(s)
+}
+
+/**
+ * Colle la suite (`cont`) au texte déjà écrit (`existing`) sans doublon.
+ * Les petits modèles recommencent souvent au début du fichier ou répètent les
+ * dernières lignes : on repère où la suite rejoint le texte existant et on
+ * reprend à partir de là.
+ * Renvoie null tant qu'on n'a pas assez de texte pour décider.
+ */
+export function mergeContinuation(existing: string, cont: string, done: boolean): string | null {
+  const KEY = 80
+  if (!done && cont.length < KEY) return null
+  if (!cont) return existing
+
+  // 1. le modèle a recommencé plus haut (ex. au début du fichier), parfois après
+  //    une petite phrase (« Voici la suite : ») : on cherche, à chaque début de
+  //    ligne des premiers caractères, un morceau déjà écrit, et on aligne dessus.
+  const starts = [0]
+  for (let i = 0; i < Math.min(cont.length, 300); i++) if (cont[i] === '\n') starts.push(i + 1)
+  for (const i of starts) {
+    const key = cont.slice(i, i + KEY)
+    if (key.trim().length < 20 || (key.length < KEY && !done)) continue
+    const p = existing.indexOf(key)
+    if (p !== -1) return existing.slice(0, p) + cont.slice(i)
+  }
+
+  // 2. petit chevauchement : la fin du texte existant est répétée au début de la suite
+  const max = Math.min(existing.length, cont.length, 400)
+  for (let n = max; n >= 8; n--) {
+    if (existing.endsWith(cont.slice(0, n))) return existing + cont.slice(n)
+  }
+  return existing + cont
+}
