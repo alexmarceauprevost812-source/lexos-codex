@@ -215,6 +215,15 @@ export interface MediaResult {
   url: string
   thumb: string
   page?: string
+  /** vidéo : source jouable dans le navigateur (WebM/MP4 transcodé) */
+  playable?: string
+}
+
+type CommonsInfo = {
+  url?: string
+  thumburl?: string
+  descriptionurl?: string
+  derivatives?: { src?: string; type?: string; width?: number }[]
 }
 
 async function commonsSearch(query: string, video: boolean): Promise<MediaResult[]> {
@@ -223,31 +232,96 @@ async function commonsSearch(query: string, video: boolean): Promise<MediaResult
     generator: 'search',
     gsrsearch: `${query} filetype:${video ? 'video' : 'bitmap'}`,
     gsrnamespace: '6',
-    gsrlimit: '12',
-    prop: 'imageinfo',
-    iiprop: 'url|mime',
-    iiurlwidth: '400',
+    gsrlimit: '20',
     format: 'json',
     origin: '*',
   })
+  if (video) {
+    // videoinfo donne aussi les versions transcodées (WebM/MP4) que le navigateur sait lire
+    params.set('prop', 'videoinfo')
+    params.set('viprop', 'url|mime|derivatives')
+    params.set('viurlwidth', '400')
+  } else {
+    params.set('prop', 'imageinfo')
+    params.set('iiprop', 'url|mime')
+    params.set('iiurlwidth', '400')
+  }
   const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`)
   if (!res.ok) throw new Error(`Wikimedia a répondu HTTP ${res.status}`)
   const data = (await res.json()) as {
-    query?: { pages?: Record<string, { title?: string; imageinfo?: { url?: string; thumburl?: string; descriptionurl?: string }[] }> }
+    query?: {
+      pages?: Record<string, { title?: string; index?: number; imageinfo?: CommonsInfo[]; videoinfo?: CommonsInfo[] }>
+    }
   }
-  const pages = data.query?.pages ?? {}
-  return Object.values(pages)
-    .map((p) => ({
-      title: (p.title ?? '').replace(/^File:/, ''),
-      url: p.imageinfo?.[0]?.url ?? '',
-      thumb: p.imageinfo?.[0]?.thumburl ?? p.imageinfo?.[0]?.url ?? '',
-      page: p.imageinfo?.[0]?.descriptionurl,
-    }))
+  const pages = Object.values(data.query?.pages ?? {})
+  // l'API renvoie les pages dans le désordre : on remet l'ordre de pertinence
+  pages.sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+  return pages
+    .map((p) => {
+      const info = (video ? p.videoinfo : p.imageinfo)?.[0]
+      const derivs = info?.derivatives ?? []
+      const pick =
+        derivs.find((d) => /webm/i.test(d.type ?? '') && (d.width ?? 0) <= 720) ??
+        derivs.find((d) => /mp4|webm/i.test(d.type ?? '')) ??
+        undefined
+      return {
+        title: (p.title ?? '').replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, ''),
+        url: info?.url ?? '',
+        thumb: info?.thumburl ?? (video ? '' : info?.url ?? ''),
+        page: info?.descriptionurl,
+        playable: video ? pick?.src ?? info?.url : undefined,
+      }
+    })
     .filter((m) => m.url)
 }
 
-export function searchImages(query: string): Promise<MediaResult[]> {
-  return commonsSearch(query, false)
+/** Openverse (api.openverse.org) : banque d'images libres, sans clé, bien plus pertinente que Commons seul. */
+async function openverseSearch(query: string): Promise<MediaResult[]> {
+  const params = new URLSearchParams({ q: query, page_size: '20', mature: 'false' })
+  const res = await fetch(`https://api.openverse.org/v1/images/?${params}`)
+  if (!res.ok) throw new Error(`Openverse a répondu HTTP ${res.status}`)
+  const data = (await res.json()) as {
+    results?: { title?: string; url?: string; thumbnail?: string; foreign_landing_url?: string }[]
+  }
+  return (data.results ?? [])
+    .map((r) => ({
+      title: r.title || query,
+      url: r.url ?? '',
+      thumb: r.thumbnail ?? r.url ?? '',
+      page: r.foreign_landing_url,
+    }))
+    .filter((m) => m.url && m.thumb)
+}
+
+/** Cherche des images sur Openverse + Wikimedia Commons (les deux en même temps). */
+export async function searchImages(query: string): Promise<MediaResult[]> {
+  const [ov, cm] = await Promise.allSettled([openverseSearch(query), commonsSearch(query, false)])
+  const out = [
+    ...(ov.status === 'fulfilled' ? ov.value : []),
+    ...(cm.status === 'fulfilled' ? cm.value : []),
+  ]
+  if (out.length === 0 && ov.status === 'rejected' && cm.status === 'rejected') {
+    throw new Error('Recherche d\'images impossible : Internet inaccessible ou services hors ligne.')
+  }
+  const seen = new Set<string>()
+  return out.filter((m) => (seen.has(m.url) ? false : (seen.add(m.url), true)))
+}
+
+/**
+ * Télécharge une image (miniature) et la convertit en data URL JPEG,
+ * le seul format d'image que les moteurs locaux (Ollama, LM Studio) acceptent.
+ */
+export async function imageToDataUrl(url: string, maxSize = 768): Promise<string> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`Image inaccessible (HTTP ${res.status})`)
+  const blob = await res.blob()
+  const bmp = await createImageBitmap(blob)
+  const scale = Math.min(1, maxSize / Math.max(bmp.width, bmp.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bmp.width * scale)
+  canvas.height = Math.round(bmp.height * scale)
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.85)
 }
 
 export function searchVideos(query: string): Promise<MediaResult[]> {
