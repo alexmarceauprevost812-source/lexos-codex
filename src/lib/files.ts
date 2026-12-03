@@ -22,7 +22,12 @@ export function loadFiles(): FileRecord[] {
 }
 
 export function persistFiles(files: FileRecord[]): void {
-  localStorage.setItem(FILES_KEY, JSON.stringify(files))
+  try {
+    localStorage.setItem(FILES_KEY, JSON.stringify(files))
+  } catch {
+    // stockage du navigateur plein : on ne fait pas planter l'app
+    console.warn('LEXOS : stockage plein, fichiers non sauvegardés')
+  }
 }
 
 export function addFile(files: FileRecord[], f: Omit<FileRecord, 'id' | 'createdAt'>): FileRecord[] {
