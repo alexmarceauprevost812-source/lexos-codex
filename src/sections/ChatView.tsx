@@ -13,7 +13,7 @@ import {
   type EngineSettings,
   type LocalModel,
 } from '@/lib/engine'
-import { fetchGithub, fetchPage, getWeather, searchImages, searchVideos, searchWeb, type MediaResult } from '@/lib/web'
+import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, type MediaResult } from '@/lib/web'
 import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
 import { buildPreviewDoc } from '@/lib/preview'
 
@@ -25,9 +25,13 @@ interface Msg extends ChatMessage {
 /** Pièce jointe d'un message : image (dataURL), texte ou contenu web/GitHub. */
 export interface Attachment {
   id: string
-  kind: 'image' | 'text' | 'web'
+  kind: 'image' | 'text' | 'web' | 'video'
   name: string
   data: string
+  /** miniature à afficher (image trouvée sur Internet, vidéo) */
+  thumb?: string
+  /** vidéo : adresse jouable dans le chat */
+  src?: string
 }
 
 const CHAT_KEYS = { codex: 'rea.chat', chat: 'rea.discuss' } as const
@@ -266,15 +270,39 @@ export default function ChatView({
     }
   }
 
-  /** Ajoute un résultat image/vidéo comme pièce jointe du prochain message. */
-  const pickMedia = (m: MediaResult) => {
+  /**
+   * Ajoute un résultat image/vidéo comme pièce jointe du prochain message.
+   * Les résultats restent affichés : on peut en choisir plusieurs.
+   */
+  const [pickingMedia, setPickingMedia] = useState<string | null>(null)
+  const pickMedia = async (m: MediaResult) => {
     if (tool === 'video') {
-      addAttachment({ kind: 'web', name: `vidéo : ${m.title}`, data: `${m.url}${m.page ? `\nPage : ${m.page}` : ''}` })
-    } else {
-      addAttachment({ kind: 'image', name: m.title, data: m.url })
+      addAttachment({
+        kind: 'video',
+        name: m.title,
+        data: `Vidéo « ${m.title} » : ${m.playable ?? m.url}${m.page ? `\nPage : ${m.page}` : ''}`,
+        thumb: m.thumb || undefined,
+        src: m.playable ?? m.url,
+      })
+      return
     }
-    setMediaResults([])
-    setTool(null)
+    // Les moteurs locaux n'acceptent pas les liens d'images : on télécharge
+    // l'image et on la convertit en data URL, comme une image importée du PC.
+    setPickingMedia(m.url)
+    try {
+      const dataUrl = await imageToDataUrl(m.thumb || m.url)
+      addAttachment({ kind: 'image', name: m.title, data: dataUrl })
+    } catch {
+      // image non téléchargeable : on l'affiche quand même et on donne le lien au modèle
+      addAttachment({
+        kind: 'web',
+        name: `image : ${m.title}`,
+        data: `Image « ${m.title} » : ${m.url}${m.page ? `\nPage : ${m.page}` : ''}`,
+        thumb: m.thumb,
+      })
+    } finally {
+      setPickingMedia(null)
+    }
   }
 
   /** Assemble texte + pièces jointes au format OpenAI multimodal. */
@@ -361,7 +389,9 @@ export default function ChatView({
         const err = e instanceof Error ? e.message : String(e)
         const hint = !settings.model
           ? ' — aucun modèle choisi : sélectionne-en un en haut du chat.'
-          : ' — vérifie que le modèle est bien chargé dans Ollama / LM Studio.'
+          : Array.isArray(content)
+            ? ' — ce modèle ne sait peut-être pas lire les images : prends un modèle « vision » (ex. llava, qwen2.5vl, gemma3).'
+            : ' — vérifie que le modèle est bien chargé dans Ollama / LM Studio.'
         setMessages((prev) =>
           prev.map((m) =>
             m.id === asstMsg.id
@@ -480,6 +510,27 @@ export default function ChatView({
                           ? (m.content.find((p) => p.type === 'text') as { type: 'text'; text: string } | undefined)?.text ?? ''
                           : m.content}
                       </p>
+                      {m.attachments
+                        ?.filter((a) => a.kind === 'video' || (a.kind === 'web' && a.thumb))
+                        .map((a) =>
+                          a.kind === 'video' ? (
+                            <video
+                              key={a.id}
+                              src={a.src}
+                              poster={a.thumb}
+                              controls
+                              preload="metadata"
+                              className="max-h-64 w-full rounded-lg border border-[#2a2a33] bg-black"
+                            />
+                          ) : (
+                            <img
+                              key={a.id}
+                              src={a.thumb}
+                              alt={a.name}
+                              className="max-h-48 rounded-lg border border-[#2a2a33]"
+                            />
+                          )
+                        )}
                       {m.attachments && m.attachments.some((a) => a.kind !== 'image') && (
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {m.attachments
@@ -490,7 +541,7 @@ export default function ChatView({
                                 className="rounded-full border border-[#2a2a33] bg-black/30 px-2.5 py-0.5 font-mono text-[10px] text-[#9c9aa6]"
                                 title={a.data.slice(0, 300)}
                               >
-                                {a.kind === 'web' ? '🌐' : '📄'} {a.name}
+                                {a.kind === 'video' ? '🎬' : a.kind === 'web' ? '🌐' : '📄'} {a.name}
                               </span>
                             ))}
                         </div>
@@ -523,8 +574,10 @@ export default function ChatView({
                   key={a.id}
                   className="flex items-center gap-2 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 py-1 pl-1.5 pr-2 text-[11px] text-[#ffb27a]"
                 >
-                  {a.kind === 'image' ? (
-                    <img src={a.data} alt={a.name} className="h-6 w-6 rounded object-cover" />
+                  {a.kind === 'image' || a.thumb ? (
+                    <img src={a.kind === 'image' ? a.data : a.thumb} alt={a.name} className="h-6 w-6 rounded object-cover" />
+                  ) : a.kind === 'video' ? (
+                    <Video size={11} />
                   ) : (
                     <Paperclip size={11} />
                   )}
@@ -599,20 +652,38 @@ export default function ChatView({
 
               {/* Résultats images / vidéos : grille de miniatures cliquables */}
               {mediaResults.length > 0 && (
-                <div className="mt-2 grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
+                <p className="mt-2 text-[10px] text-[#6b6975]">
+                  Clique sur {tool === 'video' ? 'une vidéo' : 'une image'} pour l'ajouter à ton message (tu peux en choisir plusieurs).
+                </p>
+              )}
+              {mediaResults.length > 0 && (
+                <div className="mt-1 grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
                   {mediaResults.map((m, i) => (
                     <button
                       key={i}
-                      onClick={() => pickMedia(m)}
+                      onClick={() => void pickMedia(m)}
+                      disabled={pickingMedia === m.url}
                       title={`Ajouter : ${m.title}`}
                       className="group relative aspect-video cursor-pointer overflow-hidden rounded-lg border border-[#2a2a33] transition-all duration-150 hover:border-[#ff6a00]/60 hover:shadow-[0_0_12px_rgba(255,106,0,.25)]"
                     >
-                      <img
-                        src={m.thumb}
-                        alt={m.title}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
+                      {m.thumb ? (
+                        <img
+                          src={m.thumb}
+                          alt={m.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-[#16161c] text-[#6b6975]">
+                          <Video size={18} />
+                        </div>
+                      )}
+                      {tool === 'video' && m.thumb && (
+                        <span className="absolute inset-0 flex items-center justify-center text-lg text-white/90 drop-shadow">▶</span>
+                      )}
+                      {pickingMedia === m.url && (
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-[10px] text-white">…</span>
+                      )}
                       <span className="absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-left text-[8px] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                         {m.title}
                       </span>
