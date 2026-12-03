@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Copy, FilePlus2 } from 'lucide-react'
+import { extractCodeBlocks } from '@/lib/files'
 
 // ─── Mini moteur Markdown (chat) ─────────────────────────────────────────────
 
@@ -219,10 +220,12 @@ export function Highlight({ code, lang }: { code: string; lang: string }): React
 export function CodeBlock({
   lang,
   code,
+  name,
   onSave,
 }: {
   lang: string
   code: string
+  name?: string
   onSave?: (code: string, lang: string) => void
 }) {
   const [copied, setCopied] = useState(false)
@@ -243,7 +246,10 @@ export function CodeBlock({
   return (
     <div className="overflow-hidden rounded-xl border border-[#26262e] bg-[#0c0c0f] my-2">
       <div className="flex items-center justify-between border-b border-[#1e1e26] bg-[#121217] px-4 py-2">
-        <span className="font-mono text-xs uppercase tracking-widest text-[#ff8534]">{lang}</span>
+        <span className="flex items-center gap-2 font-mono text-xs">
+          <span className="uppercase tracking-widest text-[#ff8534]">{lang}</span>
+          {name && <span className="text-[#c9c7d1]">{name}</span>}
+        </span>
         <div className="flex items-center gap-1">
           {onSave && (
             <button
@@ -283,15 +289,24 @@ export function Markdown({
   onSave?: (code: string, lang: string) => void
 }) {
   const segments = splitSegments(text)
+  // noms de fichiers détectés (en-tête, commentaire ou texte juste avant le bloc)
+  const blocks = extractCodeBlocks(text)
+  let bi = 0
   return (
     <div>
-      {segments.map((seg, i) =>
-        seg.type === 'code' ? (
-          <CodeBlock key={i} lang={seg.lang ?? 'code'} code={seg.content} onSave={onSave} />
-        ) : (
-          <div key={i}>{renderText(seg.content)}</div>
-        )
-      )}
+      {segments.map((seg, i) => {
+        if (seg.type !== 'code') return <div key={i}>{renderText(seg.content)}</div>
+        let info = (seg.lang ?? 'code').split(/\s+/)[0].split(':')[0] || 'code'
+        if (/\.[A-Za-z0-9]+$/.test(info)) info = info.split('.').pop() ?? info // ```main.py → py
+        const code = seg.content.replace(/\n+$/, '')
+        let name: string | undefined
+        if (code.trim()) {
+          const b = blocks[bi++]
+          if (b && b.code === code) name = b.name
+        }
+        return <CodeBlock key={i} lang={info} code={seg.content} name={name} onSave={onSave} />
+      })}
     </div>
   )
 }
+
