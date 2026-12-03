@@ -7,6 +7,10 @@ export interface EngineSettings {
   apiKey: string
   model: string
   temperature: number
+  /** mémoire du modèle (tokens) : conversation + fichiers + réponse doivent y tenir */
+  contextSize: number
+  /** longueur max d'une réponse (tokens) */
+  maxTokens: number
   /** token GitHub (optionnel) : dépôts privés + envoi de fichiers vers un dépôt */
   githubToken: string
   /** dépôt cible « owner/repo » pour l'envoi de fichiers */
@@ -36,6 +40,8 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   apiKey: '',
   model: '',
   temperature: 0.7,
+  contextSize: 16384,
+  maxTokens: 8192,
   githubToken: '',
   githubRepo: '',
   jinaKey: '',
@@ -129,15 +135,106 @@ export async function fetchLocalModels(s: EngineSettings): Promise<LocalModel[]>
   return info.models.map((id) => ({ id, ...(details.get(id) ?? {}) }))
 }
 
+export interface StreamResult {
+  text: string
+  /** true si le modèle s'est arrêté parce qu'il n'avait plus de place (tokens) */
+  truncated: boolean
+}
+
+/** Ollama tourne sur le port 11434 : on utilise alors son API native, qui permet de régler la mémoire (num_ctx). */
+function isOllama(s: EngineSettings): boolean {
+  try {
+    return new URL(base(s)).port === '11434'
+  } catch {
+    return false
+  }
+}
+
+/** Convertit les messages OpenAI (texte + images data URL) au format natif Ollama. */
+function toOllamaMessages(messages: ChatMessage[]) {
+  return messages.map((m) => {
+    if (typeof m.content === 'string') return { role: m.role, content: m.content }
+    const text = m.content
+      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n')
+    const images = m.content
+      .filter((p): p is { type: 'image_url'; image_url: { url: string } } => p.type === 'image_url')
+      .map((p) => p.image_url.url.replace(/^data:[^,]*,/, ''))
+    return images.length ? { role: m.role, content: text, images } : { role: m.role, content: text }
+  })
+}
+
+async function streamOllamaNative(
+  s: EngineSettings,
+  messages: ChatMessage[],
+  opts: { signal?: AbortSignal; onToken: (chunk: string) => void }
+): Promise<StreamResult | null> {
+  const origin = new URL(base(s)).origin
+  const res = await fetch(`${origin}/api/chat`, {
+    method: 'POST',
+    headers: authHeaders(s),
+    signal: opts.signal,
+    body: JSON.stringify({
+      model: s.model,
+      messages: toOllamaMessages(messages),
+      stream: true,
+      options: {
+        temperature: s.temperature,
+        num_ctx: s.contextSize || DEFAULT_SETTINGS.contextSize,
+        num_predict: s.maxTokens || DEFAULT_SETTINGS.maxTokens,
+      },
+    }),
+  })
+  if (res.status === 404 && !(await res.clone().text()).includes('model')) return null // pas d'API native
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Moteur HTTP ${res.status}${text ? ` — ${text.slice(0, 200)}` : ''}`)
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let full = ''
+  let truncated = false
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.trim()) continue
+      try {
+        const json = JSON.parse(line) as { message?: { content?: string }; done?: boolean; done_reason?: string; error?: string }
+        if (json.error) throw new Error(json.error)
+        const chunk = json.message?.content ?? ''
+        if (chunk) {
+          full += chunk
+          opts.onToken(chunk)
+        }
+        if (json.done && json.done_reason === 'length') truncated = true
+      } catch (e) {
+        if (e instanceof Error && !(e instanceof SyntaxError)) throw e
+      }
+    }
+  }
+  return { text: full, truncated }
+}
+
 /**
- * Stream une conversation chat/completions (SSE) et appelle onToken par morceau.
- * Renvoie le texte complet accumulé.
+ * Stream une conversation et appelle onToken par morceau.
+ * Ollama : API native (mémoire num_ctx réglable). Autres moteurs : API OpenAI (SSE).
  */
 export async function streamChat(
   s: EngineSettings,
   messages: ChatMessage[],
   opts: { signal?: AbortSignal; onToken: (chunk: string) => void }
-): Promise<string> {
+): Promise<StreamResult> {
+  if (isOllama(s)) {
+    const r = await streamOllamaNative(s, messages, opts)
+    if (r) return r
+  }
+
   const res = await fetch(`${base(s)}/chat/completions`, {
     method: 'POST',
     headers: authHeaders(s),
@@ -146,6 +243,7 @@ export async function streamChat(
       model: s.model,
       messages,
       temperature: s.temperature,
+      max_tokens: s.maxTokens || DEFAULT_SETTINGS.maxTokens,
       stream: true,
     }),
   })
@@ -158,6 +256,7 @@ export async function streamChat(
   const decoder = new TextDecoder()
   let buffer = ''
   let full = ''
+  let truncated = false
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -172,19 +271,20 @@ export async function streamChat(
       if (payload === '[DONE]') continue
       try {
         const json = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>
+          choices?: Array<{ delta?: { content?: string }; message?: { content?: string }; finish_reason?: string | null }>
         }
         const chunk = json.choices?.[0]?.delta?.content ?? json.choices?.[0]?.message?.content ?? ''
         if (chunk) {
           full += chunk
           opts.onToken(chunk)
         }
+        if (json.choices?.[0]?.finish_reason === 'length') truncated = true
       } catch {
         /* ligne SSE incomplète, ignorée */
       }
     }
   }
-  return full
+  return { text: full, truncated }
 }
 
 // ─── Mode démo ───────────────────────────────────────────────────────────────

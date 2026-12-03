@@ -21,6 +21,8 @@ import { buildPreviewDoc } from '@/lib/preview'
 interface Msg extends ChatMessage {
   id: string
   attachments?: Attachment[]
+  /** la réponse a été coupée (plus de place / tokens) : bouton « Continuer » */
+  truncated?: boolean
 }
 
 /** Pièce jointe d'un message : image (dataURL), texte ou contenu web/GitHub. */
@@ -191,6 +193,7 @@ export default function ChatView({
     // attendre la fin de la génération pour capturer le code complet
     messages.forEach((m) => {
       if (m.role !== 'assistant' || typeof m.content !== 'string') return
+      if (m.truncated) return // réponse coupée : on attend la suite avant de créer les fichiers
       extractCodeBlocks(m.content).forEach((b, i) => {
         const key = `${m.id}:${i}`
         if (processedBlocks.current.has(key)) return
@@ -415,6 +418,52 @@ export default function ChatView({
     return parts.length ? `\n\nFichiers actuels du projet :\n\n${parts.join('\n\n')}` : ''
   }
 
+  const systemMessages = (): ChatMessage[] =>
+    mode === 'chat'
+      ? [{ role: 'system', content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
+      : [{ role: 'system', content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}\n\n${EDIT_RULE}${projectFilesContext()}` }]
+
+  /** La réponse a été coupée : on demande au modèle de reprendre là où il s'est arrêté, dans le même message. */
+  const continueReply = async (id: string) => {
+    if (busy) return
+    const idx = messages.findIndex((m) => m.id === id)
+    if (idx === -1) return
+    const prior: ChatMessage[] = messages.slice(0, idx + 1).map(({ role, content }) => ({ role, content }))
+    setBusy(true)
+    const ac = new AbortController()
+    abortRef.current = ac
+    try {
+      const r = await streamChat(
+        settings,
+        [
+          ...systemMessages(),
+          ...prior,
+          {
+            role: 'user',
+            content:
+              "Ta réponse a été coupée. Continue EXACTEMENT là où tu t'es arrêté, au caractère près, sans rien répéter et sans introduction.",
+          },
+        ],
+        {
+          signal: ac.signal,
+          onToken: (chunk) => {
+            setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, content: m.content + chunk } : m)))
+          },
+        }
+      )
+      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: r.truncated } : m)))
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+        const err = e instanceof Error ? e.message : String(e)
+        setMessages((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, content: `${m.content}\n\n> ⚠️ **Erreur du moteur** : ${err}` } : m))
+        )
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim()
     if ((!text && attachments.length === 0) || busy) return
@@ -439,11 +488,7 @@ export default function ChatView({
       }
       const ac = new AbortController()
       abortRef.current = ac
-      const sys =
-        mode === 'chat'
-          ? [{ role: 'system' as const, content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
-          : [{ role: 'system' as const, content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}\n\n${EDIT_RULE}${projectFilesContext()}` }]
-      await streamChat(settings, [...sys, ...history, { role: 'user', content }], {
+      const r = await streamChat(settings, [...systemMessages(), ...history, { role: 'user', content }], {
         signal: ac.signal,
         onToken: (chunk) => {
           setMessages((prev) =>
@@ -451,6 +496,9 @@ export default function ChatView({
           )
         },
       })
+      if (r.truncated) {
+        setMessages((prev) => prev.map((m) => (m.id === asstMsg.id ? { ...m, truncated: true } : m)))
+      }
       setBusy(false)
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') {
@@ -634,6 +682,17 @@ export default function ChatView({
                       onSave={saveCode}
                       editStatus={(i) => editStatus[`${m.id}:${i}`]}
                     />
+                  )}
+                  {m.role === 'assistant' && m.truncated && !busy && (
+                    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 px-3 py-2 text-xs text-[#ffb27a]">
+                      <span>✂️ La réponse a été coupée (le modèle n'avait plus de place).</span>
+                      <button
+                        onClick={() => void continueReply(m.id)}
+                        className="neon-btn cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110"
+                      >
+                        Continuer ▶
+                      </button>
+                    </div>
                   )}
                 </div>
                 {m.role === 'user' && (

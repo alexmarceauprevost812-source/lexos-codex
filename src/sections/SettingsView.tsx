@@ -261,6 +261,41 @@ export default function SettingsView({
               onChange={(e) => set({ temperature: Number(e.target.value) })}
               className="mt-2 w-full accent-[#ff6a00]"
             />
+
+            <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
+              Mémoire du modèle (contexte)
+            </label>
+            <select
+              value={settings.contextSize}
+              onChange={(e) => set({ contextSize: Number(e.target.value) })}
+              className="mt-1.5 w-full cursor-pointer rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none focus:border-[#ff6a00]/60"
+            >
+              {[4096, 8192, 16384, 32768, 65536].map((n) => (
+                <option key={n} value={n}>
+                  {n.toLocaleString('fr-CA')} tokens{n === 16384 ? ' (recommandé)' : n >= 32768 ? ' (gros fichiers, plus de mémoire vidéo)' : ''}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] leading-relaxed text-[#6b6975]">
+              Tout doit tenir dedans : la conversation, tes fichiers et la réponse. Si LEXOS arrête d'écrire
+              au milieu, monte cette valeur. Plus c'est grand, plus ça prend de mémoire sur la carte graphique.
+              (Réglage appliqué avec Ollama.)
+            </p>
+
+            <label className="mt-4 block text-xs font-medium uppercase tracking-widest text-[#6b6975]">
+              Longueur max d'une réponse
+            </label>
+            <select
+              value={settings.maxTokens}
+              onChange={(e) => set({ maxTokens: Number(e.target.value) })}
+              className="mt-1.5 w-full cursor-pointer rounded-xl border border-[#2a2a33] bg-[#0c0c0f] px-4 py-2.5 font-mono text-sm text-white outline-none focus:border-[#ff6a00]/60"
+            >
+              {[2048, 4096, 8192, 16384].map((n) => (
+                <option key={n} value={n}>
+                  {n.toLocaleString('fr-CA')} tokens{n === 8192 ? ' (recommandé)' : ''}
+                </option>
+              ))}
+            </select>
           </section>
 
           {/* Modèles sur clé USB */}
