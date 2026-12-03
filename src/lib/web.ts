@@ -217,6 +217,8 @@ export interface MediaResult {
   page?: string
   /** vidéo : source jouable dans le navigateur (WebM/MP4 transcodé) */
   playable?: string
+  /** vidéo : lecteur intégrable (iframe), ex. Dailymotion */
+  embed?: string
 }
 
 type CommonsInfo = {
@@ -324,8 +326,46 @@ export async function imageToDataUrl(url: string, maxSize = 768): Promise<string
   return canvas.toDataURL('image/jpeg', 0.85)
 }
 
-export function searchVideos(query: string): Promise<MediaResult[]> {
-  return commonsSearch(query, true)
+/** Dailymotion : grosse banque de vidéos (autos, sport, musique…), API publique sans clé. */
+async function dailymotionSearch(query: string): Promise<MediaResult[]> {
+  const params = new URLSearchParams({
+    search: query,
+    fields: 'id,title,thumbnail_360_url,url',
+    limit: '24',
+    sort: 'relevance',
+  })
+  const res = await fetch(`https://api.dailymotion.com/videos?${params}`)
+  if (!res.ok) throw new Error(`Dailymotion a répondu HTTP ${res.status}`)
+  const data = (await res.json()) as {
+    list?: { id?: string; title?: string; thumbnail_360_url?: string; url?: string }[]
+  }
+  return (data.list ?? [])
+    .filter((v) => v.id)
+    .map((v) => ({
+      title: v.title || query,
+      url: v.url ?? `https://www.dailymotion.com/video/${v.id}`,
+      thumb: v.thumbnail_360_url ?? '',
+      page: v.url,
+      embed: `https://www.dailymotion.com/embed/video/${v.id}`,
+    }))
+}
+
+/** Cherche des vidéos sur Dailymotion + Wikimedia Commons. */
+export async function searchVideos(query: string): Promise<MediaResult[]> {
+  const [dm, cm] = await Promise.allSettled([dailymotionSearch(query), commonsSearch(query, true)])
+  const out = [
+    ...(dm.status === 'fulfilled' ? dm.value : []),
+    ...(cm.status === 'fulfilled' ? cm.value : []),
+  ]
+  if (out.length === 0 && dm.status === 'rejected' && cm.status === 'rejected') {
+    throw new Error('Recherche de vidéos impossible : Internet inaccessible ou services hors ligne.')
+  }
+  return out
+}
+
+/** Lien de recherche YouTube (YouTube n'a pas d'API sans clé : on ouvre la recherche). */
+export function youtubeSearchUrl(query: string): string {
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
 }
 
 // ─── Météo (Open-Meteo, sans clé, CORS ouvert) ───────────────────────────────
