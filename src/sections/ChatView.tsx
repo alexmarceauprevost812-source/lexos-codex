@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CloudSun, Eraser, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, RefreshCw, SendHorizonal, Square, User, Video, X } from 'lucide-react'
+import { CloudSun, Eraser, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, Pause, Play, RefreshCw, SendHorizonal, Square, User, Video, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
 import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
@@ -23,6 +23,8 @@ interface Msg extends ChatMessage {
   attachments?: Attachment[]
   /** la réponse a été coupée (plus de place / tokens) : bouton « Continuer » */
   truncated?: boolean
+  /** mis en pause par l'utilisateur : bouton « Reprendre » */
+  paused?: boolean
 }
 
 /** Pièce jointe d'un message : image (dataURL), texte ou contenu web/GitHub. */
@@ -116,6 +118,12 @@ export default function ChatView({
     setPanelOpen(false)
     window.setTimeout(() => setOpenFile(null), 280)
   }
+
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
+  /** message en train de s'écrire (pour la pause) */
+  const streamingIdRef = useRef<string | null>(null)
+  const MAX_AUTO_CONTINUE = 3
 
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id
 
@@ -423,15 +431,23 @@ export default function ChatView({
       ? [{ role: 'system', content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
       : [{ role: 'system', content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}\n\n${EDIT_RULE}${projectFilesContext()}` }]
 
-  /** La réponse a été coupée : on demande au modèle de reprendre là où il s'est arrêté, dans le même message. */
-  const continueReply = async (id: string) => {
-    if (busy) return
-    const idx = messages.findIndex((m) => m.id === id)
+  /**
+   * Reprend une réponse coupée ou mise en pause, dans le même message.
+   * `auto` compte les reprises automatiques (réponse coupée faute de place).
+   */
+  const continueReply = async (id: string, auto = 0): Promise<void> => {
+    // laisser React afficher les derniers morceaux avant de relire la conversation
+    await new Promise((r) => setTimeout(r, 30))
+    const all = messagesRef.current
+    const idx = all.findIndex((m) => m.id === id)
     if (idx === -1) return
-    const prior: ChatMessage[] = messages.slice(0, idx + 1).map(({ role, content }) => ({ role, content }))
+    const prior: ChatMessage[] = all.slice(0, idx + 1).map(({ role, content }) => ({ role, content }))
+    setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, paused: false } : m)))
     setBusy(true)
+    streamingIdRef.current = id
     const ac = new AbortController()
     abortRef.current = ac
+    let again = false
     try {
       const r = await streamChat(
         settings,
@@ -441,7 +457,7 @@ export default function ChatView({
           {
             role: 'user',
             content:
-              "Ta réponse a été coupée. Continue EXACTEMENT là où tu t'es arrêté, au caractère près, sans rien répéter et sans introduction.",
+              "Ta réponse a été interrompue. Continue EXACTEMENT là où tu t'es arrêté, au caractère près, sans rien répéter et sans introduction.",
           },
         ],
         {
@@ -452,6 +468,7 @@ export default function ChatView({
         }
       )
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: r.truncated } : m)))
+      again = r.truncated && auto < MAX_AUTO_CONTINUE
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) {
         const err = e instanceof Error ? e.message : String(e)
@@ -460,8 +477,10 @@ export default function ChatView({
         )
       }
     } finally {
+      streamingIdRef.current = null
       setBusy(false)
     }
+    if (again) await continueReply(id, auto + 1)
   }
 
   const send = async (raw?: string) => {
@@ -488,6 +507,7 @@ export default function ChatView({
       }
       const ac = new AbortController()
       abortRef.current = ac
+      streamingIdRef.current = asstMsg.id
       const r = await streamChat(settings, [...systemMessages(), ...history, { role: 'user', content }], {
         signal: ac.signal,
         onToken: (chunk) => {
@@ -496,8 +516,13 @@ export default function ChatView({
           )
         },
       })
+      streamingIdRef.current = null
       if (r.truncated) {
         setMessages((prev) => prev.map((m) => (m.id === asstMsg.id ? { ...m, truncated: true } : m)))
+        setBusy(false)
+        // coupée faute de place : le moteur reprend tout seul où il était rendu
+        await continueReply(asstMsg.id, 1)
+        return
       }
       setBusy(false)
     } catch (e) {
@@ -525,6 +550,12 @@ export default function ChatView({
   }
 
   const stop = () => abortRef.current?.abort()
+  /** Pause : on arrête d'écrire, mais le message garde un bouton « Reprendre ». */
+  const pause = () => {
+    const id = streamingIdRef.current
+    if (id) setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: true, paused: true } : m)))
+    abortRef.current?.abort()
+  }
   const clear = () => {
     stop()
     setMessages([])
@@ -685,12 +716,16 @@ export default function ChatView({
                   )}
                   {m.role === 'assistant' && m.truncated && !busy && (
                     <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 px-3 py-2 text-xs text-[#ffb27a]">
-                      <span>✂️ La réponse a été coupée (le modèle n'avait plus de place).</span>
+                      <span>
+                        {m.paused
+                          ? '⏸ En pause.'
+                          : "✂️ La réponse a été coupée (le modèle n'avait plus de place)."}
+                      </span>
                       <button
                         onClick={() => void continueReply(m.id)}
-                        className="neon-btn cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110"
+                        className="neon-btn flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110"
                       >
-                        Continuer ▶
+                        <Play size={12} /> {m.paused ? 'Reprendre' : 'Continuer'}
                       </button>
                     </div>
                   )}
@@ -929,6 +964,14 @@ export default function ChatView({
               className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-[#6b6975] outline-none"
             />
             {busy ? (
+              <div className="flex gap-1.5">
+              <button
+                onClick={pause}
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#2a2a33] bg-[#16161c] text-[#ff8534] transition-colors duration-200 hover:bg-[#ff6a00]/10"
+                title="Pause (tu pourras reprendre où il était rendu)"
+              >
+                <Pause size={15} />
+              </button>
               <button
                 onClick={stop}
                 className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#2a2a33] bg-[#16161c] text-[#ff6a00] transition-colors duration-200 hover:bg-[#ff6a00]/10"
@@ -936,6 +979,7 @@ export default function ChatView({
               >
                 <Square size={15} />
               </button>
+              </div>
             ) : (
               <button
                 onClick={() => void send()}
