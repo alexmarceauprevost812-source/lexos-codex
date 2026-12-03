@@ -13,6 +13,7 @@ import {
   type EngineSettings,
   type LocalModel,
   engineIsOllama,
+  looksUnfinished,
   mergeContinuation,
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, youtubeSearchUrl, type MediaResult } from '@/lib/web'
@@ -437,7 +438,7 @@ export default function ChatView({
    * Reprend une réponse coupée ou mise en pause, dans le même message.
    * `auto` compte les reprises automatiques (réponse coupée faute de place).
    */
-  const continueReply = async (id: string, auto = 0): Promise<void> => {
+  const continueReply = async (id: string, auto = 0, askInWords = false): Promise<void> => {
     // laisser React afficher les derniers morceaux avant de relire la conversation
     await new Promise((r) => setTimeout(r, 30))
     const all = messagesRef.current
@@ -452,7 +453,8 @@ export default function ChatView({
     }
     // Ollama : on renvoie le message commencé en dernier, et le modèle continue
     // directement la même phrase (au lieu de recommencer sa réponse).
-    const tail: ChatMessage[] = engineIsOllama(settings)
+    const prefill = engineIsOllama(settings) && !askInWords
+    const tail: ChatMessage[] = prefill
       ? []
       : [
           {
@@ -467,6 +469,7 @@ export default function ChatView({
     const ac = new AbortController()
     abortRef.current = ac
     let again = false
+    let retryInWords = false
     try {
       const r = await streamChat(
         settings,
@@ -480,8 +483,14 @@ export default function ChatView({
         }
       )
       show(true)
-      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: r.truncated } : m)))
-      again = r.truncated && auto < MAX_AUTO_CONTINUE
+      const final = mergeContinuation(existing, cont, true) ?? existing
+      const nothing = cont.trim().length === 0
+      // pas fini : coupé, bloc de code jamais refermé, ou le modèle n'a rien ajouté
+      const stillCut = r.truncated || looksUnfinished(final) || nothing
+      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: stillCut } : m)))
+      again = stillCut && auto < MAX_AUTO_CONTINUE
+      // certains modèles ne savent pas continuer un message commencé : on leur demande en mots
+      retryInWords = prefill && nothing
     } catch (e) {
       show(true) // garder ce qui a été écrit avant la pause
       if (!(e instanceof DOMException && e.name === 'AbortError')) {
@@ -494,7 +503,7 @@ export default function ChatView({
       streamingIdRef.current = null
       setBusy(false)
     }
-    if (again) await continueReply(id, auto + 1)
+    if (again) await continueReply(id, auto + 1, askInWords || retryInWords)
   }
 
   const send = async (raw?: string) => {
@@ -531,7 +540,7 @@ export default function ChatView({
         },
       })
       streamingIdRef.current = null
-      if (r.truncated) {
+      if (r.truncated || (mode !== 'chat' && looksUnfinished(r.text))) {
         setMessages((prev) => prev.map((m) => (m.id === asstMsg.id ? { ...m, truncated: true } : m)))
         setBusy(false)
         // coupée faute de place : le moteur reprend tout seul où il était rendu
