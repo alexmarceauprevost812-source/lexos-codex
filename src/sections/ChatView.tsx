@@ -14,7 +14,7 @@ import {
   type LocalModel,
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, getWeather, searchImages, searchVideos, searchWeb, type MediaResult } from '@/lib/web'
-import { extFromLang, extractCodeBlocks, nextFileName, type FileRecord } from '@/lib/files'
+import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
 import { buildPreviewDoc } from '@/lib/preview'
 
 interface Msg extends ChatMessage {
@@ -119,8 +119,9 @@ export default function ChatView({
   }, [messages])
 
   const saveCode = (code: string, lang: string) => {
+    const texts = messages.map((m) => (typeof m.content === 'string' ? m.content : ''))
     onSaveFile({
-      name: nextFileName(files, extFromLang(lang)),
+      name: findBlockName(texts, code) ?? nextFileName(files, extFromLang(lang)),
       lang,
       content: code,
       source: 'chat',
@@ -337,7 +338,7 @@ export default function ChatView({
       const sys =
         mode === 'chat'
           ? [{ role: 'system' as const, content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
-          : []
+          : [{ role: 'system' as const, content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}` }]
       await streamChat(settings, [...sys, ...history, { role: 'user', content }], {
         signal: ac.signal,
         onToken: (chunk) => {
