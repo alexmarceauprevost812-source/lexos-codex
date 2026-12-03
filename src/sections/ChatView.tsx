@@ -12,6 +12,8 @@ import {
   type ContentPart,
   type EngineSettings,
   type LocalModel,
+  engineIsOllama,
+  mergeContinuation,
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, youtubeSearchUrl, type MediaResult } from '@/lib/web'
 import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
@@ -442,6 +444,23 @@ export default function ChatView({
     const idx = all.findIndex((m) => m.id === id)
     if (idx === -1) return
     const prior: ChatMessage[] = all.slice(0, idx + 1).map(({ role, content }) => ({ role, content }))
+    const existing = typeof all[idx].content === 'string' ? all[idx].content : ''
+    let cont = ''
+    const show = (done: boolean) => {
+      const merged = mergeContinuation(existing, cont, done)
+      if (merged !== null) setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, content: merged } : m)))
+    }
+    // Ollama : on renvoie le message commencé en dernier, et le modèle continue
+    // directement la même phrase (au lieu de recommencer sa réponse).
+    const tail: ChatMessage[] = engineIsOllama(settings)
+      ? []
+      : [
+          {
+            role: 'user',
+            content:
+              "Ta réponse a été interrompue. Continue EXACTEMENT là où tu t'es arrêté, au caractère près, sans rien répéter et sans introduction.",
+          },
+        ]
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, paused: false } : m)))
     setBusy(true)
     streamingIdRef.current = id
@@ -451,25 +470,20 @@ export default function ChatView({
     try {
       const r = await streamChat(
         settings,
-        [
-          ...systemMessages(),
-          ...prior,
-          {
-            role: 'user',
-            content:
-              "Ta réponse a été interrompue. Continue EXACTEMENT là où tu t'es arrêté, au caractère près, sans rien répéter et sans introduction.",
-          },
-        ],
+        [...systemMessages(), ...prior, ...tail],
         {
           signal: ac.signal,
           onToken: (chunk) => {
-            setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, content: m.content + chunk } : m)))
+            cont += chunk
+            show(false)
           },
         }
       )
+      show(true)
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: r.truncated } : m)))
       again = r.truncated && auto < MAX_AUTO_CONTINUE
     } catch (e) {
+      show(true) // garder ce qui a été écrit avant la pause
       if (!(e instanceof DOMException && e.name === 'AbortError')) {
         const err = e instanceof Error ? e.message : String(e)
         setMessages((prev) =>
