@@ -196,6 +196,7 @@ async function streamOllamaNative(
   let buffer = ''
   let full = ''
   let truncated = false
+  let finished = false
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
@@ -212,12 +213,15 @@ async function streamOllamaNative(
           full += chunk
           opts.onToken(chunk)
         }
+        if (json.done) finished = true
         if (json.done && json.done_reason === 'length') truncated = true
       } catch (e) {
         if (e instanceof Error && !(e instanceof SyntaxError)) throw e
       }
     }
   }
+  // connexion coupée avant la fin (Ollama planté, mémoire vidéo pleine…) : on reprendra
+  if (!finished) truncated = true
   return { text: full, truncated }
 }
 
@@ -378,8 +382,15 @@ export function mergeContinuation(existing: string, cont: string, done: boolean)
   for (const i of starts) {
     const key = cont.slice(i, i + KEY)
     if (key.trim().length < 20 || (key.length < KEY && !done)) continue
-    const p = existing.indexOf(key)
-    if (p !== -1) return existing.slice(0, p) + cont.slice(i)
+    // le même morceau peut exister plusieurs fois (CSS, code répétitif) : on garde
+    // seulement un endroit où la suite recopie vraiment tout le reste du texte
+    for (let p = existing.indexOf(key); p !== -1; p = existing.indexOf(key, p + 1)) {
+      const rest = existing.slice(p)
+      const tail = cont.slice(i)
+      let common = 0
+      while (common < rest.length && common < tail.length && rest[common] === tail[common]) common++
+      if (common === rest.length || common >= 300) return existing.slice(0, p) + tail
+    }
   }
 
   // 2. petit chevauchement : la fin du texte existant est répétée au début de la suite
@@ -388,4 +399,10 @@ export function mergeContinuation(existing: string, cont: string, done: boolean)
     if (existing.endsWith(cont.slice(0, n))) return existing + cont.slice(n)
   }
   return existing + cont
+}
+
+/** Réponse visiblement pas finie : un bloc de code ouvert (```) jamais refermé. */
+export function looksUnfinished(text: string): boolean {
+  const fences = text.match(/^\s*```/gm)?.length ?? 0
+  return fences % 2 === 1
 }
