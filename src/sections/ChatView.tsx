@@ -15,6 +15,7 @@ import {
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, youtubeSearchUrl, type MediaResult } from '@/lib/web'
 import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
+import { EDIT_RULE, applyEdits, isEditLang, parseEdits } from '@/lib/edits'
 import { buildPreviewDoc } from '@/lib/preview'
 
 interface Msg extends ChatMessage {
@@ -149,6 +150,27 @@ export default function ChatView({
   filesRef.current = files
   const processedBlocks = useRef<Set<string>>(new Set())
 
+  // Résultat des modifications ligne par ligne (blocs « edit »), gardé entre
+  // les sessions pour ne jamais réappliquer une modification déjà faite.
+  type EditStatus = { name: string; applied: number; failed: number; missing?: boolean }
+  const EDITS_KEY = 'rea.edits'
+  const [editStatus, setEditStatus] = useState<Record<string, EditStatus>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(EDITS_KEY) ?? '{}') as Record<string, EditStatus>
+    } catch {
+      return {}
+    }
+  })
+  const editStatusRef = useRef(editStatus)
+  editStatusRef.current = editStatus
+  useEffect(() => {
+    try {
+      localStorage.setItem(EDITS_KEY, JSON.stringify(editStatus))
+    } catch {
+      /* stockage plein */
+    }
+  }, [editStatus])
+
   // ─── Studio (aperçu) dans la colonne de droite ───────────────────────────
   const [rightTab, setRightTab] = useState<'files' | 'studio'>('files')
   const [studioDoc, setStudioDoc] = useState<string | null>(null)
@@ -173,6 +195,36 @@ export default function ChatView({
         const key = `${m.id}:${i}`
         if (processedBlocks.current.has(key)) return
         processedBlocks.current.add(key)
+
+        // Bloc « edit » : on corrige seulement les lignes dans le fichier existant
+        if (isEditLang(b.lang)) {
+          if (editStatusRef.current[key]) return // déjà appliqué (même après redémarrage)
+          const target =
+            filesRef.current.find((f) => f.name === b.name) ??
+            // sans nom de fichier seulement : un nom inconnu ne doit jamais toucher un autre fichier
+            (!b.name && filesRef.current.length === 1 ? filesRef.current[0] : undefined)
+          let status: EditStatus
+          if (!target) {
+            status = { name: b.name ?? '?', applied: 0, failed: 0, missing: true }
+          } else {
+            const r = applyEdits(target.content, parseEdits(b.code))
+            status = { name: target.name, applied: r.applied, failed: r.failed }
+            if (r.applied > 0) {
+              const updated = { name: target.name, lang: target.lang, content: r.content, source: target.source }
+              onSaveFile(updated)
+              // garder la référence à jour si plusieurs blocs touchent le même fichier
+              filesRef.current = filesRef.current.map((f) => (f.id === target.id ? { ...f, content: r.content } : f))
+              if (/\.html?$/i.test(target.name)) {
+                setStudioDoc(r.content)
+                setStudioNew(true)
+              }
+            }
+          }
+          editStatusRef.current = { ...editStatusRef.current, [key]: status }
+          setEditStatus((prev) => ({ ...prev, [key]: status }))
+          return
+        }
+
         // déduplication par contenu : un code identique existe déjà → on saute
         if (filesRef.current.some((f) => f.content === b.code)) return
         onSaveFile({
@@ -348,6 +400,21 @@ export default function ChatView({
     })
   }
 
+  /** Contenu actuel des fichiers du projet, pour que le modèle puisse copier les lignes AVANT exactement. */
+  const projectFilesContext = (): string => {
+    const MAX_TOTAL = 14000
+    const MAX_FILE = 7000
+    let total = 0
+    const parts: string[] = []
+    for (const f of [...files].sort((a, b) => b.createdAt - a.createdAt)) {
+      if (total >= MAX_TOTAL) break
+      const body = f.content.length > MAX_FILE ? f.content.slice(0, MAX_FILE) + '\n… [tronqué]' : f.content
+      parts.push(`--- ${f.name} ---\n${body}`)
+      total += body.length
+    }
+    return parts.length ? `\n\nFichiers actuels du projet :\n\n${parts.join('\n\n')}` : ''
+  }
+
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim()
     if ((!text && attachments.length === 0) || busy) return
@@ -375,7 +442,7 @@ export default function ChatView({
       const sys =
         mode === 'chat'
           ? [{ role: 'system' as const, content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
-          : [{ role: 'system' as const, content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}` }]
+          : [{ role: 'system' as const, content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}\n\n${EDIT_RULE}${projectFilesContext()}` }]
       await streamChat(settings, [...sys, ...history, { role: 'user', content }], {
         signal: ac.signal,
         onToken: (chunk) => {
@@ -562,7 +629,11 @@ export default function ChatView({
                       )}
                     </div>
                   ) : (
-                    <Markdown text={typeof m.content === 'string' ? m.content : ''} onSave={saveCode} />
+                    <Markdown
+                      text={typeof m.content === 'string' ? m.content : ''}
+                      onSave={saveCode}
+                      editStatus={(i) => editStatus[`${m.id}:${i}`]}
+                    />
                   )}
                 </div>
                 {m.role === 'user' && (
