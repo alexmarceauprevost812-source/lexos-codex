@@ -420,7 +420,7 @@ export default function ChatView({
     const MAX_FILE = 7000
     let total = 0
     const parts: string[] = []
-    for (const f of [...files].sort((a, b) => b.createdAt - a.createdAt)) {
+    for (const f of [...filesRef.current].sort((a, b) => b.createdAt - a.createdAt)) {
       if (total >= MAX_TOTAL) break
       const body = f.content.length > MAX_FILE ? f.content.slice(0, MAX_FILE) + '\n… [tronqué]' : f.content
       parts.push(`--- ${f.name} ---\n${body}`)
@@ -432,7 +432,7 @@ export default function ChatView({
   const systemMessages = (): ChatMessage[] =>
     mode === 'chat'
       ? [{ role: 'system', content: `Tu es LEXOS, un assistant IA conversationnel. Réponds en français, de façon claire, naturelle et concise. Tu peux discuter de n'importe quel sujet : connaissances générales, conseils, rédaction, idées, apprentissage.` }]
-      : [{ role: 'system', content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. ${FILE_NAMING_RULE}\n\n${EDIT_RULE}${projectFilesContext()}` }]
+      : [{ role: 'system', content: `Tu es LEXOS Codex, un assistant de programmation. Réponds en français. Quand on te demande une application, écris TOUS les fichiers nécessaires pour qu'elle marche (ex. index.html + style.css + app.js), pas seulement un. ${FILE_NAMING_RULE}\n\n${EDIT_RULE}${projectFilesContext()}` }]
 
   /**
    * Reprend une réponse coupée ou mise en pause, dans le même message.
@@ -512,7 +512,8 @@ export default function ChatView({
     const sentAttachments = attachments
     setInput('')
     setAttachments([])
-    const history: ChatMessage[] = messages.map(({ role, content }) => ({ role, content }))
+    // messagesRef : toujours la conversation à jour (même pendant le mode projet automatique)
+    const history: ChatMessage[] = messagesRef.current.map(({ role, content }) => ({ role, content }))
     const content = buildContent(text || 'Décrit ce que tu vois.')
     const userMsg: Msg = { id: nid(), role: 'user', content, attachments: sentAttachments }
     const asstMsg: Msg = { id: nid(), role: 'assistant', content: '' }
@@ -572,9 +573,44 @@ export default function ChatView({
     }
   }
 
-  const stop = () => abortRef.current?.abort()
+  const stop = () => {
+    projectRunRef.current = false
+    setProjectStep(0)
+    abortRef.current?.abort()
+  }
+
+  // ─── Mode projet : écrire tous les fichiers, un après l'autre ─────────────
+  // Les modèles locaux écrivent souvent un seul fichier puis s'arrêtent. Ici, on
+  // leur redemande le fichier suivant jusqu'à ce qu'ils répondent « TERMINÉ ».
+  const MAX_PROJECT_STEPS = 8
+  const projectRunRef = useRef(false)
+  const [projectStep, setProjectStep] = useState(0)
+
+  const runProject = async () => {
+    if (busy || projectRunRef.current) return
+    projectRunRef.current = true
+    for (let step = 1; step <= MAX_PROJECT_STEPS && projectRunRef.current; step++) {
+      setProjectStep(step)
+      const names = filesRef.current.map((f) => f.name).join(', ') || 'aucun'
+      await send(
+        `Mode projet (étape ${step}) — fichiers déjà écrits : ${names}.\n` +
+          "Écris maintenant UN SEUL fichier qui manque pour que l'application fonctionne (ex. index.html, app.js, server.py…), complet, dans un bloc avec son nom. " +
+          'Ne réécris pas les fichiers déjà faits. Si l\'application est complète, réponds seulement : TERMINÉ'
+      )
+      // laisser l'app créer le fichier avant l'étape suivante
+      await new Promise((r) => setTimeout(r, 400))
+      const last = [...messagesRef.current].reverse().find((m) => m.role === 'assistant')
+      const text = typeof last?.content === 'string' ? last.content : ''
+      if (!last || last.paused || last.truncated) break // pause, coupure ou arrêt : on attend l'utilisateur
+      if (/TERMIN[ÉE]/i.test(text) && extractCodeBlocks(text).length === 0) break
+      if (extractCodeBlocks(text).length === 0) break // le modèle n'a plus rien écrit
+    }
+    projectRunRef.current = false
+    setProjectStep(0)
+  }
   /** Pause : on arrête d'écrire, mais le message garde un bouton « Reprendre ». */
   const pause = () => {
+    projectRunRef.current = false
     const id = streamingIdRef.current
     if (id) setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, truncated: true, paused: true } : m)))
     abortRef.current?.abort()
@@ -737,6 +773,23 @@ export default function ChatView({
                       editStatus={(i) => editStatus[`${m.id}:${i}`]}
                     />
                   )}
+                  {mode === 'codex' &&
+                    m.role === 'assistant' &&
+                    m.id === lastAssistantId &&
+                    !m.truncated &&
+                    !busy &&
+                    typeof m.content === 'string' &&
+                    extractCodeBlocks(m.content).length > 0 && (
+                      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#2a2a33] bg-black/20 px-3 py-2 text-xs text-[#9c9aa6]">
+                        <span>Il manque des fichiers à ton app ?</span>
+                        <button
+                          onClick={() => void runProject()}
+                          className="neon-btn flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110"
+                        >
+                          <Play size={12} /> Écrire les autres fichiers
+                        </button>
+                      </div>
+                    )}
                   {m.role === 'assistant' && m.truncated && !busy && (
                     <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 px-3 py-2 text-xs text-[#ffb27a]">
                       <span>
@@ -768,6 +821,11 @@ export default function ChatView({
       {/* Zone de saisie */}
       <div className="border-t border-[#1c1c24] px-6 py-4">
         <div className="mx-auto max-w-3xl">
+          {projectStep > 0 && (
+            <p className="mb-2 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 px-3 py-1.5 text-[11px] text-[#ffb27a]">
+              ⏩ Mode projet : fichier {projectStep} / {MAX_PROJECT_STEPS} — LEXOS écrit les fichiers un par un. ■ pour arrêter.
+            </p>
+          )}
           {/* Puces des pièces jointes */}
           {attachments.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
