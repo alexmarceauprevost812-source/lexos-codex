@@ -4,6 +4,7 @@ import { defineConfig } from "vite"
 import { inspectAttr } from 'kimi-plugin-inspect-react'
 import { execSync } from "node:child_process"
 import pkg from "./package.json"
+import { pontAction } from "./pont-action"
 
 // Version et commit courants, injectés dans le bundle pour le système de mises à jour
 function gitSha(): string {
@@ -17,7 +18,7 @@ function gitSha(): string {
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
-  plugins: [inspectAttr(), react()],
+  plugins: [inspectAttr(), react(), pontAction(__dirname)],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __COMMIT_SHA__: JSON.stringify(gitSha()),

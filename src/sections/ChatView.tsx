@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CloudSun, Eraser, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, Pause, Play, RefreshCw, SendHorizonal, Square, User, Video, X } from 'lucide-react'
+import { Clapperboard, CloudSun, Eraser, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, Pause, Play, RefreshCw, ScanSearch, SendHorizonal, Square, User, Video, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
 import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
@@ -17,6 +17,18 @@ import {
   mergeContinuation,
 } from '@/lib/engine'
 import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, youtubeSearchUrl, type MediaResult } from '@/lib/web'
+import {
+  ACTION_TOOLS,
+  actionAvailable,
+  requestFromToolCall,
+  runAction,
+  uploadImage,
+  type ActionFormat,
+  type ActionKind,
+  type ActionMedia,
+  type ActionRequest,
+} from '@/lib/action'
+import { reaChat, reaStatus, type ReaStatus } from '@/lib/rea'
 import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
 import { EDIT_RULE, applyEdits, isEditLang, parseEdits } from '@/lib/edits'
 import { buildPreviewDoc } from '@/lib/preview'
@@ -28,6 +40,8 @@ interface Msg extends ChatMessage {
   truncated?: boolean
   /** mis en pause par l'utilisateur : bouton « Reprendre » */
   paused?: boolean
+  /** créations de 3-2-1 Action (images, vidéos, voix) */
+  medias?: ActionMedia[]
 }
 
 /** Pièce jointe d'un message : image (dataURL), texte ou contenu web/GitHub. */
@@ -45,6 +59,13 @@ export interface Attachment {
 }
 
 const CHAT_KEYS = { codex: 'rea.chat', chat: 'rea.discuss' } as const
+
+const ACTION_LABELS: Array<{ kind: ActionKind; label: string; hint: string }> = [
+  { kind: 'creer_image', label: 'Créer une image', hint: 'Décris ton image (ex : un renard astronaute, style dessin animé)…' },
+  { kind: 'animer_image', label: 'Animer une image', hint: 'Décris le mouvement (ex : il salue de la main)…' },
+  { kind: 'retoucher_image', label: 'Retoucher une image', hint: "Décris l'image voulue au complet…" },
+  { kind: 'faire_parler', label: 'Faire une voix', hint: 'La phrase à dire…' },
+]
 
 const SUGGESTIONS = [
   'Écris une fonction Python qui trie une liste de dictionnaires par clé',
@@ -97,7 +118,7 @@ export default function ChatView({
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
-  const [tool, setTool] = useState<'web' | 'github' | 'images' | 'video' | 'meteo' | null>(null)
+  const [tool, setTool] = useState<'web' | 'github' | 'images' | 'video' | 'meteo' | 'action' | null>(null)
   const [toolInput, setToolInput] = useState('')
   const [toolBusy, setToolBusy] = useState(false)
   const [toolError, setToolError] = useState('')
@@ -107,6 +128,24 @@ export default function ChatView({
   const taRef = useRef<HTMLTextAreaElement>(null)
   const imgRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  // ─── 3-2-1 Action ────────────────────────────────────────────────────────
+  // ─── REA : analyse de programmes ─────────────────────────────────────────
+  const [rea, setRea] = useState<ReaStatus>({ ready: false, decompile: false })
+  const [reaOn, setReaOn] = useState(false)
+
+  const [actionReady, setActionReady] = useState(false)
+  const [actionKind, setActionKind] = useState<ActionKind>('creer_image')
+  const [actionFormat, setActionFormat] = useState<ActionFormat>('carre')
+  /** LEXOS peut-il s'en servir tout seul ? Oui dans le Chat, non dans Codex par défaut. */
+  const autoKey = `lexos-action-auto-${mode}`
+  const [actionAuto, setActionAuto] = useState(() => (localStorage.getItem(autoKey) ?? (mode === 'chat' ? 'oui' : 'non')) === 'oui')
+  /** modèles qui ont refusé les outils : inutile de redemander à chaque message */
+  const noToolsRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    void actionAvailable().then(setActionReady)
+    void reaStatus().then(setRea)
+  }, [])
 
   // Panneau fichiers à droite
   const [openFile, setOpenFile] = useState<FileRecord | null>(null)
@@ -299,7 +338,70 @@ export default function ChatView({
     reader.readAsText(file)
   }
 
+  /** Image de départ : celle jointe au message, sinon la dernière de la conversation. */
+  const startImage = async (sent: Attachment[], fresh: ActionMedia[]): Promise<string | undefined> => {
+    const made = [...fresh].reverse().find((m) => m.type === 'image')
+    if (made) return made.chemin
+    const joined = [...sent].reverse().find((a) => a.kind === 'image')
+    if (joined) return uploadImage(joined.data)
+    for (const m of [...messagesRef.current].reverse()) {
+      const media = [...(m.medias ?? [])].reverse().find((x) => x.type === 'image')
+      if (media) return media.chemin
+      const att = [...(m.attachments ?? [])].reverse().find((a) => a.kind === 'image')
+      if (att) return uploadImage(att.data)
+    }
+    return undefined
+  }
+
+  /** Exécute les créations l'une après l'autre et les affiche dans le message `id`. */
+  const performActions = async (id: string, requests: ActionRequest[], sent: Attachment[], intro = '') => {
+    const ac = new AbortController()
+    abortRef.current = ac
+    streamingIdRef.current = null // ni pause ni reprise ici : arrêter suffit
+    setBusy(true)
+    const done: ActionMedia[] = []
+    const show = (line: string) =>
+      setMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, content: [intro, line].filter(Boolean).join('\n\n'), medias: [...done] } : m))
+      )
+    try {
+      for (const r of requests) {
+        const needsImage = r.kind === 'animer_image' || r.kind === 'retoucher_image'
+        const image = needsImage ? await startImage(sent, done) : undefined
+        done.push(...(await runAction({ ...r, image }, settings, { signal: ac.signal, onProgress: show })))
+      }
+      show(done.length ? `✅ C'est prêt : ${done.map((m) => `\`${m.nom}\``).join(', ')}` : "⚠️ 3-2-1 Action n'a rendu aucun fichier.")
+    } catch (e) {
+      show(ac.signal.aborted ? '⏹ Création arrêtée.' : `> ⚠️ **3-2-1 Action** : ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Création demandée depuis le panneau, sans passer par le modèle. */
+  const runActionPanel = async () => {
+    const prompt = toolInput.trim()
+    if (!prompt || busy) return
+    const sent = attachments
+    const label = ACTION_LABELS.find((a) => a.kind === actionKind)!.label
+    const id = nid()
+    setMessages((prev) => [
+      ...prev,
+      { id: nid(), role: 'user', content: `🎬 ${label} : ${prompt}`, attachments: sent },
+      { id, role: 'assistant', content: '' },
+    ])
+    setToolInput('')
+    setAttachments([])
+    setTool(null)
+    await performActions(
+      id,
+      [{ kind: actionKind, prompt, format: actionKind === 'creer_image' ? actionFormat : undefined }],
+      sent
+    )
+  }
+
   const runTool = async () => {
+    if (tool === 'action') return runActionPanel()
     const q = toolInput.trim()
     if (!q || toolBusy) return
     setToolBusy(true)
@@ -532,15 +634,40 @@ export default function ChatView({
       const ac = new AbortController()
       abortRef.current = ac
       streamingIdRef.current = asstMsg.id
-      const r = await streamChat(settings, [...systemMessages(), ...history, { role: 'user', content }], {
-        signal: ac.signal,
-        onToken: (chunk) => {
-          setMessages((prev) =>
-            prev.map((m) => (m.id === asstMsg.id ? { ...m, content: m.content + chunk } : m))
-          )
-        },
+      if (reaOn && rea.ready && !projectRunRef.current) {
+        streamingIdRef.current = null // une analyse ne se met pas en pause : on l'arrête
+        const r = await reaChat(settings, [...systemMessages(), ...history, { role: 'user', content }], rea.decompile, {
+          signal: ac.signal,
+          onText: (full) => setMessages((prev) => prev.map((m) => (m.id === asstMsg.id ? { ...m, content: full } : m))),
+        })
+        if (!r.text.trim()) throw new Error("le modèle n'a rien répondu ; essaie un autre modèle")
+        if (r.truncated) setMessages((prev) => prev.map((m) => (m.id === asstMsg.id ? { ...m, truncated: true } : m)))
+        setBusy(false)
+        return
+      }
+      const ask = (tools?: typeof ACTION_TOOLS) =>
+        streamChat(settings, [...systemMessages(), ...history, { role: 'user', content }], {
+          signal: ac.signal,
+          tools,
+          onToken: (chunk) => {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === asstMsg.id ? { ...m, content: m.content + chunk } : m))
+            )
+          },
+        })
+      const withTools = actionReady && actionAuto && !projectRunRef.current && !noToolsRef.current.has(settings.model)
+      const r = await ask(withTools ? ACTION_TOOLS : undefined).catch((e: unknown) => {
+        // ce modèle ne connaît pas les outils : on lui parle normalement
+        if (!withTools || !(e instanceof Error) || !/tool/i.test(e.message)) throw e
+        noToolsRef.current.add(settings.model)
+        return ask()
       })
       streamingIdRef.current = null
+      const requests = r.toolCalls.map(requestFromToolCall).filter((x): x is ActionRequest => x !== null)
+      if (requests.length > 0) {
+        await performActions(asstMsg.id, requests, sentAttachments, r.text.trim())
+        return
+      }
       if (r.truncated || (mode !== 'chat' && looksUnfinished(r.text))) {
         setMessages((prev) => prev.map((m) => (m.id === asstMsg.id ? { ...m, truncated: true } : m)))
         setBusy(false)
@@ -773,6 +900,23 @@ export default function ChatView({
                       editStatus={(i) => editStatus[`${m.id}:${i}`]}
                     />
                   )}
+                  {m.medias && m.medias.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {m.medias.map((media) => (
+                        <div key={media.chemin} title={media.chemin}>
+                          {media.type === 'image' && (
+                            <a href={media.url} target="_blank" rel="noreferrer">
+                              <img src={media.url} alt={media.nom} className="max-h-96 rounded-lg border border-[#2a2a33]" />
+                            </a>
+                          )}
+                          {media.type === 'video' && (
+                            <video src={media.url} controls loop className="max-h-96 rounded-lg border border-[#2a2a33] bg-black" />
+                          )}
+                          {media.type === 'audio' && <audio src={media.url} controls className="w-72 max-w-full" />}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {mode === 'codex' &&
                     m.role === 'assistant' &&
                     m.id === lastAssistantId &&
@@ -869,6 +1013,33 @@ export default function ChatView({
                 {tool === 'images' && <Images size={14} className="shrink-0 text-[#ff6a00]" />}
                 {tool === 'video' && <Video size={14} className="shrink-0 text-[#ff6a00]" />}
                 {tool === 'meteo' && <CloudSun size={14} className="shrink-0 text-[#ff6a00]" />}
+                {tool === 'action' && (
+                  <>
+                    <Clapperboard size={14} className="shrink-0 text-[#ff6a00]" />
+                    <select
+                      value={actionKind}
+                      onChange={(e) => setActionKind(e.target.value as ActionKind)}
+                      aria-label="Que faire avec 3-2-1 Action"
+                      className="shrink-0 cursor-pointer rounded-lg border border-[#2a2a33] bg-[#16161c] px-2 py-1 text-xs text-white outline-none"
+                    >
+                      {ACTION_LABELS.map((a) => (
+                        <option key={a.kind} value={a.kind}>{a.label}</option>
+                      ))}
+                    </select>
+                    {actionKind === 'creer_image' && (
+                      <select
+                        value={actionFormat}
+                        onChange={(e) => setActionFormat(e.target.value as ActionFormat)}
+                        aria-label="Format de l'image"
+                        className="shrink-0 cursor-pointer rounded-lg border border-[#2a2a33] bg-[#16161c] px-2 py-1 text-xs text-white outline-none"
+                      >
+                        <option value="carre">Carré</option>
+                        <option value="vertical">Vertical</option>
+                        <option value="horizontal">Horizontal</option>
+                      </select>
+                    )}
+                  </>
+                )}
                 <input
                   autoFocus
                   value={toolInput}
@@ -878,7 +1049,9 @@ export default function ChatView({
                     if (e.key === 'Escape') setTool(null)
                   }}
                   placeholder={
-                    tool === 'web'
+                    tool === 'action'
+                      ? ACTION_LABELS.find((a) => a.kind === actionKind)!.hint
+                      : tool === 'web'
                       ? 'Recherche web ou URL de page (ex : react hooks, github.com/…)…'
                       : tool === 'github'
                         ? 'URL GitHub (ex : github.com/owner/repo ou …/blob/main/src/app.ts)…'
@@ -892,10 +1065,10 @@ export default function ChatView({
                 />
                 <button
                   onClick={() => void runTool()}
-                  disabled={!toolInput.trim() || toolBusy}
+                  disabled={!toolInput.trim() || toolBusy || (tool === 'action' && busy)}
                   className="neon-btn shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all duration-200 hover:brightness-110 disabled:opacity-40"
                 >
-                  {toolBusy ? '…' : tool === 'images' || tool === 'video' ? 'Chercher' : 'Ajouter'}
+                  {toolBusy ? '…' : tool === 'action' ? 'Action !' : tool === 'images' || tool === 'video' ? 'Chercher' : 'Ajouter'}
                 </button>
                 <button
                   onClick={() => {
@@ -910,6 +1083,27 @@ export default function ChatView({
                 </button>
               </div>
 
+              {tool === 'action' && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9c9aa6]">
+                  <span>
+                    {actionKind === 'animer_image' || actionKind === 'retoucher_image'
+                      ? "Image de départ : celle jointe au message, sinon la dernière de la conversation."
+                      : 'Calculé sur ta carte graphique, gratuit.'}
+                  </span>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={actionAuto}
+                      onChange={(e) => {
+                        setActionAuto(e.target.checked)
+                        localStorage.setItem(autoKey, e.target.checked ? 'oui' : 'non')
+                      }}
+                      className="accent-[#ff6a00]"
+                    />
+                    LEXOS peut s'en servir tout seul
+                  </label>
+                </div>
+              )}
               {tool === 'video' && lastMediaQuery && (
                 <a
                   href={youtubeSearchUrl(lastMediaQuery)}
@@ -1032,6 +1226,29 @@ export default function ChatView({
               >
                 <CloudSun size={13} /> Météo
               </button>
+              {rea.ready && (
+                <button
+                  onClick={() => setReaOn((v) => !v)}
+                  aria-pressed={reaOn}
+                  title="REA : le modèle analyse un programme ou un fichier de l'ordinateur, sans le lancer"
+                  className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                    reaOn ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                  }`}
+                >
+                  <ScanSearch size={13} /> REA
+                </button>
+              )}
+              {actionReady && (
+                <button
+                  onClick={() => setTool(tool === 'action' ? null : 'action')}
+                  title="3-2-1 Action : créer des images, des vidéos et des voix sur ton ordinateur"
+                  className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                    tool === 'action' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
+                  }`}
+                >
+                  <Clapperboard size={13} /> Action
+                </button>
+              )}
             </div>
 
             <div className="flex items-end gap-3">
@@ -1041,7 +1258,7 @@ export default function ChatView({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKey}
               rows={Math.min(6, Math.max(3, input.split('\n').length))}
-              placeholder={mode === 'chat' ? 'Discute avec LEXOS… (Entrée pour envoyer)' : 'Décris ce que LEXOS doit coder… (Entrée pour envoyer)'}
+              placeholder={reaOn ? 'Donne le chemin complet à analyser (ex : C:\\Jeux\\jeu.exe) et ta question…' : mode === 'chat' ? 'Discute avec LEXOS… (Entrée pour envoyer)' : 'Décris ce que LEXOS doit coder… (Entrée pour envoyer)'}
               className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-[#6b6975] outline-none"
             />
             {busy ? (

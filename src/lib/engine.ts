@@ -2,6 +2,8 @@
 // Client compatible API OpenAI (Ollama, LM Studio, llama.cpp, vLLM…)
 // Tout reste 100 % local : l'application parle directement au serveur local.
 
+import { adaptImages } from '@/lib/vision'
+
 export interface EngineSettings {
   baseUrl: string
   apiKey: string
@@ -20,14 +22,30 @@ export interface EngineSettings {
 }
 
 export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant'
+  role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | ContentPart[]
+  /** outils demandés par l'assistant dans ce message */
+  toolCalls?: ToolCall[]
+  /** message « tool » : outil dont c'est le résultat */
+  toolName?: string
 }
 
 /** Segment de contenu multimodal (texte ou image), format OpenAI. */
 export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
+
+/** Outil proposé au modèle (format commun à Ollama et OpenAI). */
+export interface ToolDef {
+  type: 'function'
+  function: { name: string; description: string; parameters: Record<string, unknown> }
+}
+
+/** Outil que le modèle demande d'utiliser. */
+export interface ToolCall {
+  name: string
+  arguments: Record<string, unknown>
+}
 
 export interface EngineInfo {
   ok: boolean
@@ -139,6 +157,24 @@ export interface StreamResult {
   text: string
   /** true si le modèle s'est arrêté parce qu'il n'avait plus de place (tokens) */
   truncated: boolean
+  /** outils demandés par le modèle (vide si aucun) */
+  toolCalls: ToolCall[]
+}
+
+export interface StreamOptions {
+  signal?: AbortSignal
+  onToken: (chunk: string) => void
+  tools?: ToolDef[]
+}
+
+/** Arguments d'un appel d'outil : objet (Ollama) ou texte JSON (OpenAI). */
+function parseToolArgs(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== 'string') return (raw as Record<string, unknown> | undefined) ?? {}
+  try {
+    return (JSON.parse(raw) as Record<string, unknown> | null) ?? {}
+  } catch {
+    return {}
+  }
 }
 
 /** Ollama tourne sur le port 11434 : on utilise alors son API native, qui permet de régler la mémoire (num_ctx). */
@@ -153,7 +189,14 @@ function isOllama(s: EngineSettings): boolean {
 /** Convertit les messages OpenAI (texte + images data URL) au format natif Ollama. */
 function toOllamaMessages(messages: ChatMessage[]) {
   return messages.map((m) => {
-    if (typeof m.content === 'string') return { role: m.role, content: m.content }
+    if (typeof m.content === 'string') {
+      return {
+        role: m.role,
+        content: m.content,
+        ...(m.toolCalls ? { tool_calls: m.toolCalls.map((t) => ({ function: t })) } : {}),
+        ...(m.toolName ? { tool_name: m.toolName } : {}),
+      }
+    }
     const text = m.content
       .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
       .map((p) => p.text)
@@ -165,10 +208,29 @@ function toOllamaMessages(messages: ChatMessage[]) {
   })
 }
 
+/** Format OpenAI : chaque résultat d'outil doit porter le numéro de l'appel. */
+function toOpenAiMessages(messages: ChatMessage[]) {
+  let made = 0
+  let answered = 0
+  return messages.map((m) => {
+    if (m.role === 'tool') return { role: 'tool', content: m.content, tool_call_id: `appel_${answered++}` }
+    if (!m.toolCalls) return { role: m.role, content: m.content }
+    return {
+      role: m.role,
+      content: m.content,
+      tool_calls: m.toolCalls.map((t) => ({
+        id: `appel_${made++}`,
+        type: 'function',
+        function: { name: t.name, arguments: JSON.stringify(t.arguments) },
+      })),
+    }
+  })
+}
+
 async function streamOllamaNative(
   s: EngineSettings,
   messages: ChatMessage[],
-  opts: { signal?: AbortSignal; onToken: (chunk: string) => void }
+  opts: StreamOptions
 ): Promise<StreamResult | null> {
   const origin = new URL(base(s)).origin
   const res = await fetch(`${origin}/api/chat`, {
@@ -178,6 +240,7 @@ async function streamOllamaNative(
     body: JSON.stringify({
       model: s.model,
       messages: toOllamaMessages(messages),
+      ...(opts.tools?.length ? { tools: opts.tools } : {}),
       stream: true,
       options: {
         temperature: s.temperature,
@@ -197,6 +260,7 @@ async function streamOllamaNative(
   let full = ''
   let truncated = false
   let finished = false
+  const toolCalls: ToolCall[] = []
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
@@ -206,12 +270,20 @@ async function streamOllamaNative(
     for (const line of lines) {
       if (!line.trim()) continue
       try {
-        const json = JSON.parse(line) as { message?: { content?: string }; done?: boolean; done_reason?: string; error?: string }
+        const json = JSON.parse(line) as {
+          message?: { content?: string; tool_calls?: Array<{ function?: { name?: string; arguments?: unknown } }> }
+          done?: boolean
+          done_reason?: string
+          error?: string
+        }
         if (json.error) throw new Error(json.error)
         const chunk = json.message?.content ?? ''
         if (chunk) {
           full += chunk
           opts.onToken(chunk)
+        }
+        for (const t of json.message?.tool_calls ?? []) {
+          if (t.function?.name) toolCalls.push({ name: t.function.name, arguments: parseToolArgs(t.function.arguments) })
         }
         if (json.done) finished = true
         if (json.done && json.done_reason === 'length') truncated = true
@@ -222,7 +294,7 @@ async function streamOllamaNative(
   }
   // connexion coupée avant la fin (Ollama planté, mémoire vidéo pleine…) : on reprendra
   if (!finished) truncated = true
-  return { text: full, truncated }
+  return { text: full, truncated, toolCalls }
 }
 
 /**
@@ -232,10 +304,12 @@ async function streamOllamaNative(
 export async function streamChat(
   s: EngineSettings,
   messages: ChatMessage[],
-  opts: { signal?: AbortSignal; onToken: (chunk: string) => void }
+  opts: StreamOptions
 ): Promise<StreamResult> {
   if (isOllama(s)) {
-    const r = await streamOllamaNative(s, messages, opts)
+    // image envoyée à un modèle qui ne voit pas : on lui donne une description au lieu d'une erreur
+    const readable = await adaptImages(new URL(base(s)).origin, s.model, messages, opts.signal)
+    const r = await streamOllamaNative(s, readable, opts)
     if (r) return r
   }
 
@@ -245,7 +319,8 @@ export async function streamChat(
     signal: opts.signal,
     body: JSON.stringify({
       model: s.model,
-      messages,
+      messages: toOpenAiMessages(messages),
+      ...(opts.tools?.length ? { tools: opts.tools } : {}),
       temperature: s.temperature,
       max_tokens: s.maxTokens || DEFAULT_SETTINGS.maxTokens,
       stream: true,
@@ -261,6 +336,8 @@ export async function streamChat(
   let buffer = ''
   let full = ''
   let truncated = false
+  // OpenAI envoie les appels d'outils en morceaux, à recoller par numéro
+  const partial = new Map<number, { name: string; args: string }>()
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -275,12 +352,19 @@ export async function streamChat(
       if (payload === '[DONE]') continue
       try {
         const json = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { content?: string }; message?: { content?: string }; finish_reason?: string | null }>
+          choices?: Array<{
+            delta?: { content?: string; tool_calls?: Array<{ index?: number; function?: { name?: string; arguments?: string } }> }; message?: { content?: string }; finish_reason?: string | null }>
         }
         const chunk = json.choices?.[0]?.delta?.content ?? json.choices?.[0]?.message?.content ?? ''
         if (chunk) {
           full += chunk
           opts.onToken(chunk)
+        }
+        for (const t of json.choices?.[0]?.delta?.tool_calls ?? []) {
+          const p = partial.get(t.index ?? 0) ?? { name: '', args: '' }
+          p.name += t.function?.name ?? ''
+          p.args += t.function?.arguments ?? ''
+          partial.set(t.index ?? 0, p)
         }
         if (json.choices?.[0]?.finish_reason === 'length') truncated = true
       } catch {
@@ -288,7 +372,8 @@ export async function streamChat(
       }
     }
   }
-  return { text: full, truncated }
+  const toolCalls = [...partial.values()].filter((p) => p.name).map((p) => ({ name: p.name, arguments: parseToolArgs(p.args) }))
+  return { text: full, truncated, toolCalls }
 }
 
 // ─── Mode démo ───────────────────────────────────────────────────────────────

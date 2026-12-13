@@ -19,6 +19,8 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return
+  // 3-2-1 Action : vidéos et images lourdes, jamais mises en cache
+  if (new URL(e.request.url).pathname.startsWith('/action321/')) return
 
   // HTML (navigations) : réseau d'abord, cache en secours (hors-ligne)
   if (e.request.mode === 'navigate' || e.request.destination === 'document') {

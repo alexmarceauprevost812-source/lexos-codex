@@ -56,7 +56,9 @@ function renderText(text: string): ReactNode {
   let list: string[] | null = null
   let listOrdered = false
 
-  const flushList = (key: string) => {
+  const flushList = (line: string) => {
+    // clé distincte de celle du paragraphe qui suit, sinon React affiche la liste en double
+    const key = `liste-${line}`
     if (!list || list.length === 0) {
       list = null
       return
@@ -106,6 +108,7 @@ function renderText(text: string): ReactNode {
     const ul = line.match(/^\s*[-*]\s+(.*)$/)
     if (ul) {
       if (listOrdered) flushList(key)
+      listOrdered = false
       list = list ?? []
       list.push(ul[1])
       return

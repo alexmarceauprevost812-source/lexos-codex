@@ -2,3 +2,5 @@ node_modules/
 dist/
 preview.log
 *.log
+action321.config.json
+kit-action/app.lnk
