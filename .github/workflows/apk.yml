@@ -26,7 +26,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # Le SDK Android est déjà installé sur les serveurs GitHub : on accepte juste
+      # les licences pour que Gradle puisse ajouter la plateforme qui manque.
+      - name: Licences Android
+        run: |
+          SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | "$SDKM" --licenses > /dev/null || true
 
       - name: Installer les dépendances
         run: npm ci
