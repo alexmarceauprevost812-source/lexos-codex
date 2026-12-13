@@ -237,3 +237,7 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #ff6a00;
 }
+
+/* Barre d'outils défilante sur téléphone, sans barre de défilement visible */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

@@ -94,3 +94,33 @@ src/
 - Les conversations et fichiers sont stockés dans le `localStorage` du navigateur (frontend-only,
   pas de backend).
 - L'aperçu Studio tourne dans un `iframe` avec `sandbox="allow-scripts"`.
+
+## APK Android (version téléphone)
+
+Une version **téléphone** de LEXOS Codex, simple : **juste le chat** — recherche web, images
+trouvées sur Internet, et le **pouvoir magique 📷** : prends une photo ou envoie une image, et
+l'IA locale la regarde (modèle « vision » : `gemma3`, `qwen2.5vl`, `llava`).
+
+- Menu à gauche qui glisse en douceur, avec tes **sessions** (conversations) : nouvelle session,
+  changer de session, supprimer.
+- L'APK est compilée automatiquement par GitHub (onglet **Actions** → « APK Android ») et publiée
+  dans **Releases → apk-latest** : sur le téléphone, télécharge `LEXOS-Codex.apk` et installe-la.
+
+### Brancher le téléphone sur l'IA de ton PC
+
+Le téléphone parle à Ollama sur ton PC, par le wifi :
+
+```powershell
+$env:OLLAMA_HOST="0.0.0.0"; $env:OLLAMA_ORIGINS="*"; ollama serve
+```
+
+Puis `ipconfig` pour voir l'adresse IPv4 du PC, et dans l'app : Paramètres →
+`http://ADRESSE-DU-PC:11434/v1` → « Tester la connexion ». Windows peut demander d'autoriser
+Ollama dans le pare-feu : accepte pour les réseaux privés.
+
+### Compiler l'APK soi-même (optionnel)
+
+```bash
+npm run apk:sync        # construit la version téléphone + copie dans android/
+cd android && ./gradlew assembleDebug
+```
