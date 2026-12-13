@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CloudSun, Eraser, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, Pause, Play, RefreshCw, SendHorizonal, Square, User, Video, X } from 'lucide-react'
+import { Camera, CloudSun, Eraser, Menu, Sparkles, FileCode2, Globe, ImagePlus, Images, Maximize2, MonitorPlay, Paperclip, Pause, Play, RefreshCw, SendHorizonal, Square, User, Video, X } from 'lucide-react'
 import AgentAvatar from '@/components/AgentAvatar'
 import TypeText from '@/components/TypeText'
 import ModelPicker from '@/components/ModelPicker'
@@ -82,8 +82,20 @@ export default function ChatView({
   onModelChange,
   onSaveFile,
   onDeleteFile,
+  storageKey,
+  compact = false,
+  onMenu,
+  onMessagesChange,
 }: {
   mode?: 'codex' | 'chat'
+  /** clé localStorage de la conversation (sessions de l'APK) */
+  storageKey?: string
+  /** affichage téléphone : marges réduites, bouton menu, bouton photo */
+  compact?: boolean
+  /** ouvre le menu des sessions (APK) */
+  onMenu?: () => void
+  /** prévient le parent quand la conversation change (titre de session) */
+  onMessagesChange?: (msgs: Array<{ role: string; content: unknown }>) => void
   settings: EngineSettings
   engineOnline: boolean
   files: FileRecord[]
@@ -92,7 +104,7 @@ export default function ChatView({
   onSaveFile: (f: Omit<FileRecord, 'id' | 'createdAt'>) => void
   onDeleteFile: (id: string) => void
 }) {
-  const chatKey = CHAT_KEYS[mode]
+  const chatKey = storageKey ?? CHAT_KEYS[mode]
   const [messages, setMessages] = useState<Msg[]>(() => load(chatKey))
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -107,6 +119,9 @@ export default function ChatView({
   const taRef = useRef<HTMLTextAreaElement>(null)
   const imgRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const camRef = useRef<HTMLInputElement>(null)
+  const onMessagesChangeRef = useRef(onMessagesChange)
+  onMessagesChangeRef.current = onMessagesChange
 
   // Panneau fichiers à droite
   const [openFile, setOpenFile] = useState<FileRecord | null>(null)
@@ -136,6 +151,7 @@ export default function ChatView({
     } catch {
       // stockage plein (images…) : on garde la conversation en mémoire sans planter l'app
     }
+    onMessagesChangeRef.current?.(messages)
   }, [messages, chatKey])
 
   useEffect(() => {
@@ -632,18 +648,28 @@ export default function ChatView({
       {/* ─── Colonne conversation ─── */}
       <div className="flex min-w-0 flex-1 flex-col">
       {/* En-tête */}
-      <header className="flex items-center justify-between border-b border-[#1c1c24] px-6 py-3">
-        <div className="flex items-center gap-3">
+      <header className={`flex items-center justify-between border-b border-[#1c1c24] ${compact ? 'gap-2 px-3 py-2' : 'px-6 py-3'}`}>
+        <div className={`flex min-w-0 items-center ${compact ? 'gap-2' : 'gap-3'}`}>
+          {onMenu && (
+            <button
+              onClick={onMenu}
+              title="Sessions"
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#9c9aa6] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+            >
+              <Menu size={18} />
+            </button>
+          )}
           <AgentAvatar size={26} state={busy ? 'thinking' : 'idle'} />
-          <h1 className="text-sm font-semibold tracking-wide text-white">{mode === 'chat' ? 'Chat' : 'Codex Chat'}</h1>
+          {!compact && <h1 className="text-sm font-semibold tracking-wide text-white">{mode === 'chat' ? 'Chat' : 'Codex Chat'}</h1>}
           <span
-            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            title={engineOnline ? 'Moteur local connecté' : 'Mode démo'}
+            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
               engineOnline
                 ? 'border-[#ff6a00]/40 bg-[#ff6a00]/10 text-[#ff8534]'
                 : 'border-[#3a3a45] bg-[#16161c] text-[#9c9aa6]'
             }`}
           >
-            {engineOnline ? 'Moteur local connecté' : 'Mode démo'}
+            {compact ? (engineOnline ? '● local' : '○ démo') : engineOnline ? 'Moteur local connecté' : 'Mode démo'}
           </span>
           {engineOnline && <ModelPicker models={models} value={settings.model} onChange={onModelChange} />}
         </div>
@@ -651,12 +677,12 @@ export default function ChatView({
           onClick={clear}
           className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-[#9c9aa6] transition-colors duration-200 hover:bg-white/5 hover:text-white"
         >
-          <Eraser size={13} /> Effacer
+          <Eraser size={13} /> {!compact && 'Effacer'}
         </button>
       </header>
 
       {/* Messages */}
-      <div className="panel-grid min-h-0 flex-1 overflow-y-auto px-6 py-6">
+      <div className={`panel-grid min-h-0 flex-1 overflow-y-auto ${compact ? 'px-3 py-4' : 'px-6 py-6'}`}>
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-6">
             <div className="text-center">
@@ -819,7 +845,7 @@ export default function ChatView({
       </div>
 
       {/* Zone de saisie */}
-      <div className="border-t border-[#1c1c24] px-6 py-4">
+      <div className={`border-t border-[#1c1c24] ${compact ? 'px-2 pb-3 pt-2' : 'px-6 py-4'}`}>
         <div className="mx-auto max-w-3xl">
           {projectStep > 0 && (
             <p className="mb-2 rounded-lg border border-[#ff6a00]/30 bg-[#ff6a00]/8 px-3 py-1.5 text-[11px] text-[#ffb27a]">
@@ -966,46 +992,59 @@ export default function ChatView({
 
           <div className="relative rounded-2xl border border-[#2a2a33] bg-[#101014] p-2 shadow-[0_0_0_1px_rgba(255,106,0,0)] transition-shadow duration-300 focus-within:border-[#ff6a00]/60 focus-within:shadow-[0_0_24px_rgba(255,106,0,.15)]">
             {/* ─── Barre d'outils horizontale ─── */}
-            <div className="mb-1.5 flex items-center gap-1 border-b border-[#1c1c24] px-1 pb-1.5">
+            <div className={`mb-1.5 flex items-center gap-1 border-b border-[#1c1c24] px-1 pb-1.5 ${compact ? 'no-scrollbar overflow-x-auto' : ''}`}>
+              {compact && (
+                <button
+                  onClick={() => camRef.current?.click()}
+                  title="Pouvoir magique : prends une photo, l'IA la regarde"
+                  className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#ff6a00]/15 px-2 text-[11px] font-semibold text-[#ff8534] transition-colors duration-200 hover:bg-[#ff6a00]/25"
+                >
+                  <Sparkles size={13} /> <Camera size={13} /> Photo
+                </button>
+              )}
               <button
                 onClick={() => imgRef.current?.click()}
                 title="Ajouter une image"
-                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
               >
                 <ImagePlus size={13} /> Image
               </button>
+              {!compact && (
               <button
                 onClick={() => fileRef.current?.click()}
                 title="Joindre un fichier texte"
-                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
+                className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-[#6b6975] transition-colors duration-200 hover:bg-[#ff6a00]/10 hover:text-[#ff8534]"
               >
                 <Paperclip size={13} /> Fichier
               </button>
+              )}
               <button
                 onClick={() => setTool(tool === 'web' ? null : 'web')}
                 title="Recherche / page web"
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'web' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
                 <Globe size={13} /> Web
               </button>
+              {!compact && (
               <button
                 onClick={() => setTool(tool === 'github' ? null : 'github')}
                 title="Importer du code GitHub"
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'github' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
                 <GithubIcon /> GitHub
               </button>
+              )}
               <button
                 onClick={() => {
                   setTool(tool === 'images' ? null : 'images')
                   setMediaResults([])
                 }}
                 title="Chercher des images sur Internet"
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'images' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
@@ -1017,7 +1056,7 @@ export default function ChatView({
                   setMediaResults([])
                 }}
                 title="Chercher des vidéos sur Internet"
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'video' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
@@ -1026,7 +1065,7 @@ export default function ChatView({
               <button
                 onClick={() => setTool(tool === 'meteo' ? null : 'meteo')}
                 title="Météo d'une ville"
-                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
+                className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors duration-200 ${
                   tool === 'meteo' ? 'bg-[#ff6a00]/15 text-[#ff8534]' : 'text-[#6b6975] hover:bg-[#ff6a00]/10 hover:text-[#ff8534]'
                 }`}
               >
@@ -1077,6 +1116,18 @@ export default function ChatView({
             ref={imgRef}
             type="file"
             accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) onImagePick(f)
+              e.target.value = ''
+            }}
+          />
+          <input
+            ref={camRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0]

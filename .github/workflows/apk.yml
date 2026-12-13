@@ -1,0 +1,69 @@
+# Compile l'APK « LEXOS Codex » (version téléphone : chat seulement)
+# et la publie dans Releases → « apk-latest », téléchargeable depuis le téléphone.
+name: APK Android
+
+on:
+  push:
+    branches: [main, apk-chat]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Le SDK Android est déjà installé sur les serveurs GitHub : on accepte juste
+      # les licences pour que Gradle puisse ajouter la plateforme qui manque.
+      - name: Licences Android
+        run: |
+          SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | "$SDKM" --licenses > /dev/null || true
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire la version téléphone
+        run: npm run build:mobile
+
+      - name: Copier dans le projet Android
+        run: npx cap sync android
+
+      - name: Compiler l'APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../LEXOS-Codex.apk
+
+      - name: Garder l'APK (onglet Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LEXOS-Codex-apk
+          path: LEXOS-Codex.apk
+
+      - name: Publier dans Releases (apk-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: LEXOS Codex — APK (dernière version)
+          prerelease: true
+          make_latest: false
+          body: |
+            APK de la version téléphone de LEXOS Codex (chat, recherche web, photos → IA locale).
+            Commit : ${{ github.sha }}
+            Sur le téléphone : télécharge LEXOS-Codex.apk et ouvre-le pour l'installer.
+          files: LEXOS-Codex.apk
