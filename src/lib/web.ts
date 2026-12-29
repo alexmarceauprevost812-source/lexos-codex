@@ -46,7 +46,7 @@ export interface GithubResult {
   content: string
 }
 
-function ghHeaders(token?: string): Record<string, string> {
+export function ghHeaders(token?: string): Record<string, string> {
   const h: Record<string, string> = { Accept: 'application/vnd.github+json' }
   // enlève espaces, retours de ligne et caractères invisibles collés avec le token
   const clean = token?.replace(/[\s\u200B-\u200D\uFEFF\u00A0"'`]/g, '')
@@ -120,7 +120,8 @@ export async function pushToGithub(
   path: string,
   content: string,
   token: string,
-  message = 'Mise à jour depuis LEXOS CODEX'
+  message = 'Mise à jour depuis LEXOS CODEX',
+  branch?: string
 ): Promise<string> {
   // accepte « owner/repo », « https://github.com/owner/repo », « …/repo.git »
   const clean = repo
@@ -136,7 +137,10 @@ export async function pushToGithub(
   const api = `https://api.github.com/repos/${owner}/${name}/contents/${path.split('/').map(encodeURIComponent).join('/')}`
 
   let sha: string | undefined
-  const existing = await fetch(api, { headers: ghHeaders(token) })
+  const existing = await fetch(branch ? `${api}?ref=${encodeURIComponent(branch)}` : api, {
+    headers: ghHeaders(token),
+    cache: 'no-store',
+  })
   if (existing.ok) {
     const data = (await existing.json()) as { sha?: string }
     sha = data.sha
@@ -152,6 +156,7 @@ export async function pushToGithub(
       message,
       content: btoa(unescape(encodeURIComponent(content))),
       ...(sha ? { sha } : {}),
+      ...(branch ? { branch } : {}),
     }),
   })
   if (!res.ok) {

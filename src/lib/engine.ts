@@ -2,6 +2,8 @@
 // Client compatible API OpenAI (Ollama, LM Studio, llama.cpp, vLLM…)
 // Tout reste 100 % local : l'application parle directement au serveur local.
 
+import { CLAUDE_MODELS, CLAUDE_URL, claudeError, claudeHeaders, cleanKey, isClaude, streamClaude } from '@/lib/claude'
+
 export interface EngineSettings {
   baseUrl: string
   apiKey: string
@@ -17,6 +19,8 @@ export interface EngineSettings {
   githubRepo: string
   /** clé Jina (optionnelle, jina.ai — gratuite) : recherche web */
   jinaKey: string
+  /** Claude seulement : le laisser chercher sur le web */
+  webSearch: boolean
 }
 
 export interface ChatMessage {
@@ -45,6 +49,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   githubToken: '',
   githubRepo: '',
   jinaKey: '',
+  webSearch: true,
 }
 
 const SETTINGS_KEY = 'rea.settings'
@@ -75,6 +80,16 @@ function base(s: EngineSettings): string {
 
 /** Vérifie la connexion au moteur local et récupère la liste des modèles. */
 export async function testConnection(s: EngineSettings): Promise<EngineInfo> {
+  if (isClaude(s)) {
+    if (!cleanKey(s.apiKey)) return { ok: false, models: [], error: 'Ajoute ta clé Claude.' }
+    try {
+      const res = await fetch(`${CLAUDE_URL}/models?limit=1`, { headers: claudeHeaders(s) })
+      if (!res.ok) return { ok: false, models: [], error: claudeError(res.status, await res.text()) }
+      return { ok: true, models: CLAUDE_MODELS.map((m) => m.id) }
+    } catch {
+      return { ok: false, models: [], error: 'Pas de connexion Internet.' }
+    }
+  }
   try {
     const res = await fetch(`${base(s)}/models`, { headers: authHeaders(s) })
     if (!res.ok) return { ok: false, models: [], error: `HTTP ${res.status}` }
@@ -109,6 +124,7 @@ export function formatSize(bytes?: number): string {
  * (taille, paramètres) récupérés via l'API native d'Ollama sur la même origine.
  */
 export async function fetchLocalModels(s: EngineSettings): Promise<LocalModel[]> {
+  if (isClaude(s)) return CLAUDE_MODELS.map((m) => ({ id: m.id, params: m.label }))
   const info = await testConnection(s)
   if (!info.ok) return []
 
@@ -234,6 +250,7 @@ export async function streamChat(
   messages: ChatMessage[],
   opts: { signal?: AbortSignal; onToken: (chunk: string) => void }
 ): Promise<StreamResult> {
+  if (isClaude(s)) return streamClaude(s, messages, opts)
   if (isOllama(s)) {
     const r = await streamOllamaNative(s, messages, opts)
     if (r) return r

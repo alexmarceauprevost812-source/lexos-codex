@@ -16,6 +16,7 @@ import {
   looksUnfinished,
   mergeContinuation,
 } from '@/lib/engine'
+import { isClaude } from '@/lib/claude'
 import { fetchGithub, fetchPage, getWeather, imageToDataUrl, searchImages, searchVideos, searchWeb, youtubeSearchUrl, type MediaResult } from '@/lib/web'
 import { FILE_NAMING_RULE, extFromLang, extractCodeBlocks, findBlockName, nextFileName, type FileRecord } from '@/lib/files'
 import { EDIT_RULE, applyEdits, isEditLang, parseEdits } from '@/lib/edits'
@@ -104,6 +105,7 @@ export default function ChatView({
   onSaveFile: (f: Omit<FileRecord, 'id' | 'createdAt'>) => void
   onDeleteFile: (id: string) => void
 }) {
+  const claude = isClaude(settings)
   const chatKey = storageKey ?? CHAT_KEYS[mode]
   const [messages, setMessages] = useState<Msg[]>(() => load(chatKey))
   const [input, setInput] = useState('')
@@ -541,7 +543,7 @@ export default function ChatView({
     }
 
     try {
-      if (!engineOnline) {
+      if (!engineOnline && !claude) {
         fail()
         return
       }
@@ -572,7 +574,9 @@ export default function ChatView({
         // Le moteur est en ligne mais a planté : on montre la vraie erreur
         // au lieu d'une fausse réponse « mode démo ».
         const err = e instanceof Error ? e.message : String(e)
-        const hint = !settings.model
+        const hint = claude
+          ? ''
+          : !settings.model
           ? ' — aucun modèle choisi : sélectionne-en un en haut du chat.'
           : Array.isArray(content)
             ? ' — ce modèle ne sait peut-être pas lire les images : prends un modèle « vision » (ex. llava, qwen2.5vl, gemma3).'
@@ -662,14 +666,14 @@ export default function ChatView({
           <AgentAvatar size={26} state={busy ? 'thinking' : 'idle'} />
           {!compact && <h1 className="text-sm font-semibold tracking-wide text-white">{mode === 'chat' ? 'Chat' : 'Codex Chat'}</h1>}
           <span
-            title={engineOnline ? 'Moteur local connecté' : 'Mode démo'}
+            title={claude ? (engineOnline ? 'Claude connecté' : 'Claude pas connecté') : engineOnline ? 'Moteur local connecté' : 'Mode démo'}
             className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
               engineOnline
                 ? 'border-[#ff6a00]/40 bg-[#ff6a00]/10 text-[#ff8534]'
                 : 'border-[#3a3a45] bg-[#16161c] text-[#9c9aa6]'
             }`}
           >
-            {compact ? (engineOnline ? '● local' : '○ démo') : engineOnline ? 'Moteur local connecté' : 'Mode démo'}
+            {claude ? (engineOnline ? '● Claude' : '○ Claude') : compact ? (engineOnline ? '● local' : '○ démo') : engineOnline ? 'Moteur local connecté' : 'Mode démo'}
           </span>
           {engineOnline && <ModelPicker models={models} value={settings.model} onChange={onModelChange} />}
         </div>
@@ -1018,6 +1022,7 @@ export default function ChatView({
                 <Paperclip size={13} /> Fichier
               </button>
               )}
+              {!claude && (
               <button
                 onClick={() => setTool(tool === 'web' ? null : 'web')}
                 title="Recherche / page web"
@@ -1027,6 +1032,7 @@ export default function ChatView({
               >
                 <Globe size={13} /> Web
               </button>
+              )}
               {!compact && (
               <button
                 onClick={() => setTool(tool === 'github' ? null : 'github')}

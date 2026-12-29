@@ -25,7 +25,7 @@ export function splitSegments(text: string): Array<{ type: 'text' | 'code'; cont
 function inlineFormat(line: string, keyBase: string): ReactNode[] {
   // `code` → <code>, **gras** → <strong>, *italique* → <em>
   const nodes: ReactNode[] = []
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g
+  const re = /(`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|\*[^*]+\*)/g
   let last = 0
   let m: RegExpExecArray | null
   let k = 0
@@ -38,6 +38,13 @@ function inlineFormat(line: string, keyBase: string): ReactNode[] {
         <code key={key} className="rounded bg-black/50 px-1.5 py-0.5 text-[13px] text-[#ffb27a] border border-[#2a2a33]">
           {tok.slice(1, -1)}
         </code>
+      )
+    } else if (tok.startsWith('[')) {
+      const cut = tok.indexOf('](')
+      nodes.push(
+        <a key={key} href={tok.slice(cut + 2, -1)} target="_blank" rel="noreferrer" className="break-words text-[#ff8534] underline underline-offset-2">
+          {tok.slice(1, cut)}
+        </a>
       )
     } else if (tok.startsWith('**')) {
       nodes.push(<strong key={key} className="text-white font-semibold">{tok.slice(2, -2)}</strong>)

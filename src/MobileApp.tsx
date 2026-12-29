@@ -1,12 +1,13 @@
 // ─── LEXOS·CODEX — version téléphone (APK) ─────────────────────────────────────
-// Juste le chat : discussion, recherche web, images et photos envoyées à l'IA
-// locale. Menu à gauche qui glisse, avec les sessions (conversations).
+// Juste le chat, avec Claude comme IA (API Anthropic) : discussion, code, recherche
+// web, photos, GitHub. Menu à gauche qui glisse, avec les sessions (conversations).
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { MessageCircle, Plus, Settings2, Trash2, Wifi, X } from 'lucide-react'
 import ChatView from '@/sections/ChatView'
-import SettingsView from '@/sections/SettingsView'
+import ClaudeSettings from '@/sections/ClaudeSettings'
 import { fetchLocalModels, loadSettings, saveSettings, testConnection, type EngineSettings, type LocalModel } from '@/lib/engine'
+import { CLAUDE_DEFAULT_MODEL, CLAUDE_URL, isClaude } from '@/lib/claude'
 import { APP_VERSION } from '@/lib/update'
 
 interface Session {
@@ -20,6 +21,12 @@ interface Session {
 const SESSIONS_KEY = 'lexos-mobile.sessions'
 const CURRENT_KEY = 'lexos-mobile.current'
 const chatKey = (id: string) => `lexos-mobile.chat.${id}`
+
+/** Le téléphone utilise toujours Claude ; les vieux réglages d'IA locale sont remplacés. */
+function loadMobileSettings(): EngineSettings {
+  const s = loadSettings()
+  return isClaude(s) ? s : { ...s, baseUrl: CLAUDE_URL, apiKey: '', model: CLAUDE_DEFAULT_MODEL }
+}
 
 function newSession(): Session {
   return { id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title: 'Nouvelle session', updatedAt: Date.now() }
@@ -60,10 +67,10 @@ function when(ts: number): string {
 }
 
 export default function MobileApp() {
-  const [settings, setSettings] = useState<EngineSettings>(loadSettings)
+  const [settings, setSettings] = useState<EngineSettings>(loadMobileSettings)
   const [engineOnline, setEngineOnline] = useState(false)
   const [models, setModels] = useState<LocalModel[]>([])
-  const [checked, setChecked] = useState(false)
+  const [problem, setProblem] = useState('')
 
   const [sessions, setSessions] = useState<Session[]>(loadSessions)
   const [current, setCurrent] = useState<string>(() => {
@@ -92,16 +99,22 @@ export default function MobileApp() {
     const [info, list] = await Promise.all([testConnection(settings), fetchLocalModels(settings)])
     setEngineOnline(info.ok)
     setModels(list)
-    setChecked(true)
-    if (info.ok && info.models.length > 0 && !settings.model) {
-      setSettings((prev) => ({ ...prev, model: info.models[0] }))
-    }
-  }, [settings])
+    setProblem(info.ok ? '' : (info.error ?? 'Claude ne répond pas.'))
+    // seule la clé compte pour savoir si Claude répond
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.apiKey])
 
   useEffect(() => {
-    void checkEngine()
-    const t = window.setInterval(() => void checkEngine(), 20000)
-    return () => window.clearInterval(t)
+    // petit délai : on ne teste pas à chaque lettre tapée dans la clé
+    const t = window.setTimeout(() => void checkEngine(), 500)
+    const recheck = () => void checkEngine()
+    window.addEventListener('online', recheck)
+    window.addEventListener('offline', recheck)
+    return () => {
+      window.clearTimeout(t)
+      window.removeEventListener('online', recheck)
+      window.removeEventListener('offline', recheck)
+    }
   }, [checkEngine])
 
   // Bouton « retour » d'Android : ferme le menu / les paramètres d'abord
@@ -153,21 +166,18 @@ export default function MobileApp() {
   )
 
   const sorted = useMemo(() => [...sessions].sort((a, b) => b.updatedAt - a.updatedAt), [sessions])
-  const isLocalhost = /\/\/(localhost|127\.0\.0\.1)/.test(settings.baseUrl)
 
   return (
     <div className="relative flex h-[100dvh] min-h-0 overflow-clip bg-[#0a0a0c] text-[#f4f2ee]" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
       {/* ─── Chat ─── */}
       <main className="flex min-w-0 flex-1 flex-col">
-        {checked && !engineOnline && (
+        {problem && (
           <button
             onClick={() => setSettingsOpen(true)}
             className="flex cursor-pointer items-center gap-2 border-b border-[#ff6a00]/30 bg-[#ff6a00]/10 px-3 py-2 text-left text-[12px] text-[#ffb27a]"
           >
             <Wifi size={14} className="shrink-0" />
-            <span>
-              IA locale introuvable{isLocalhost ? ' — sur le téléphone, mets l\'adresse de ton PC (ex. http://192.168.1.20:11434/v1)' : ''}. Touche ici pour régler.
-            </span>
+            <span>{problem} Touche ici pour régler.</span>
           </button>
         )}
         <div className="min-h-0 flex-1">
@@ -210,7 +220,7 @@ export default function MobileApp() {
             <p className="text-sm font-bold tracking-wide text-white">
               LEXOS<span className="text-[#ff6a00]">·</span>CODEX
             </p>
-            <p className="text-[10px] uppercase tracking-widest text-[#6b6975]">chat IA local</p>
+            <p className="text-[10px] uppercase tracking-widest text-[#6b6975]">propulsé par Claude</p>
           </div>
           <button
             onClick={() => setMenuOpen(false)}
@@ -299,25 +309,8 @@ export default function MobileApp() {
             OK
           </button>
         </div>
-        <div className="border-b border-[#1c1c24] bg-[#101014] px-4 py-3 text-[12px] leading-relaxed text-[#9c9aa6]">
-          <p className="mb-1 font-semibold text-[#ffb27a]">Brancher le téléphone sur l'IA de ton PC</p>
-          <p>
-            1. Sur le PC, lance Ollama en mode réseau (PowerShell) :{' '}
-            <span className="font-mono text-[11px] text-white">$env:OLLAMA_HOST="0.0.0.0"; $env:OLLAMA_ORIGINS="*"; ollama serve</span>
-          </p>
-          <p>
-            2. Trouve l'adresse du PC avec <span className="font-mono text-white">ipconfig</span> (Adresse IPv4).
-          </p>
-          <p>
-            3. Plus bas, mets <span className="font-mono text-white">http://ADRESSE-DU-PC:11434/v1</span> (même wifi), puis « Tester ».
-          </p>
-          <p className="mt-1">
-            Pour voir les photos, prends un modèle « vision » : <span className="font-mono text-white">gemma3</span>,{' '}
-            <span className="font-mono text-white">qwen2.5vl</span> ou <span className="font-mono text-white">llava</span>.
-          </p>
-        </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <SettingsView settings={settings} models={models} onChange={setSettings} />
+          <ClaudeSettings settings={settings} onChange={setSettings} />
         </div>
       </div>
     </div>
